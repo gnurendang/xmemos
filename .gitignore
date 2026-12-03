@@ -1,0 +1,39 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+.svelte-kit/
+build/
+dist/
+src-tauri/target/
+plugins/**/target/
+plugins/**/build/
+src-tauri/gen/android/app/build/
+src-tauri/gen/android/.gradle/
+src-tauri/gen/android/local.properties
+
+# Signing keys & local secrets
+*.jks
+*.keystore
+*.p12
+*.base64.txt
+keystore.properties
+.env
+.env.*
+!.env.example
+
+# Editor & OS files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.log
+
+# Local test databases
+*.db
+*.db-wal
+*.db-shm
+*.xmemos

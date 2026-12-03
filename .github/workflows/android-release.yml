@@ -1,0 +1,391 @@
+# Copyright (C) 2026 Xmemos Contributors
+#
+# This file is part of Xmemos.
+#
+# Xmemos is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# Xmemos is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with Xmemos. If not, see https://www.gnu.org/licenses/.
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+name: Reusable — Android APK Release
+
+on:
+  workflow_call:
+    inputs:
+      app_version:
+        description: 'Resolved application SemVer'
+        required: true
+        type: string
+      source_date_epoch:
+        description: 'Pinned SOURCE_DATE_EPOCH timestamp'
+        required: true
+        type: string
+      target_abis:
+        description: 'Android ABIs to build (all, arm64-v8a, armeabi-v7a, x86_64, universal)'
+        required: true
+        type: string
+      verify_reproducibility:
+        description: 'Run a second clean build pass and assert 1:1 identical SHA-256'
+        required: true
+        type: boolean
+    secrets:
+      ANDROID_KEYSTORE_BASE64:
+        required: false
+      ANDROID_KEYSTORE_PASSWORD:
+        required: false
+      ANDROID_KEY_ALIAS:
+        required: false
+      ANDROID_KEY_PASSWORD:
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    name: Android APK (Deterministic Reproducible)
+    runs-on: ubuntu-24.04
+    env:
+      CARGO_INCREMENTAL: '0'
+      XMEMOS_TARGET_PLATFORM: 'android'
+      SOURCE_DATE_EPOCH: ${{ inputs.source_date_epoch }}
+      APP_VERSION: ${{ inputs.app_version }}
+      ANDROID_NDK_VERSION: '27.2.12479018'
+      ANDROID_BUILD_TOOLS_VERSION: '35.0.0'
+      ANDROID_PLATFORM_VERSION: 'android-36'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Export deterministic Rust flags
+        run: |
+          echo "RUSTFLAGS=--remap-path-prefix=${HOME}=/home --remap-path-prefix=${PWD}=/workspace -C debuginfo=0" >> "$GITHUB_ENV"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: '.node-version'
+          cache: 'pnpm'
+
+      - name: Setup Rust toolchain (pinned 1.100.0 + Android targets)
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.0'
+          targets: aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android
+
+      - name: Cache Rust artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: 'src-tauri -> target'
+          prefix-key: 'android'
+
+      - name: Setup Java 17 (Temurin)
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK & NDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: >
+            platform-tools
+            platforms;android-36
+            build-tools;35.0.0
+            ndk;27.2.12479018
+
+      - name: Configure Android environment variables
+        run: |
+          echo "NDK_HOME=${ANDROID_SDK_ROOT}/ndk/${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=${ANDROID_SDK_ROOT}/ndk/${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
+          echo "${ANDROID_SDK_ROOT}/build-tools/${ANDROID_BUILD_TOOLS_VERSION}" >> "$GITHUB_PATH"
+
+      - name: Setup Gradle caching (open-source basic provider)
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+
+      - name: Install frontend dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Android-adaptive frontend bundle
+        run: pnpm build
+
+      - name: Initialize Android project & patch deterministic Gradle settings
+        run: |
+          if [ ! -d "src-tauri/gen/android" ]; then
+            pnpm tauri android init --ci
+          fi
+          # Generate all Android mipmap launcher & adaptive icons from canonical Liquid Glass icon
+          pnpm tauri icon src-tauri/icons/icon.png
+          pnpm version:sync
+          # Keep R8 in compatibility mode & preserve Tauri JNI/plugin/widget classes cleanly
+          echo "android.enableR8.fullMode=false" >> src-tauri/gen/android/gradle.properties
+          cat << 'PROGUARD_EOF' >> src-tauri/gen/android/app/proguard-rules.pro
+
+          # Xmemos & Tauri v2 Android runtime keep rules
+          -keep class app.tauri.** { *; }
+          -keep class org.xmemos.** { *; }
+          -keepclassmembers class org.xmemos.storage.** { *; }
+          -keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod
+          # Jackson (used internally by Tauri Android) checks optional JDK desktop java.beans.* classes at runtime
+          -dontwarn java.beans.ConstructorProperties
+          -dontwarn java.beans.Transient
+          -dontwarn java.beans.**
+          -dontwarn javax.xml.**
+          -dontwarn org.w3c.dom.bootstrap.DOMImplementationRegistry
+          PROGUARD_EOF
+          VERSION_CODE="$(node -e "const [maj,min,pat]=process.env.APP_VERSION.split('.').map(Number); console.log(maj*1000000 + min*1000 + pat);")"
+          echo "ANDROID_VERSION_CODE=${VERSION_CODE}" >> "$GITHUB_ENV"
+          cat << GRADLE_EOF >> src-tauri/gen/android/app/build.gradle.kts
+
+          // Xmemos deterministic reproducible APK packaging & monotonic versionCode rules
+          android {
+              defaultConfig {
+                  versionCode = ${VERSION_CODE}
+                  versionName = "${APP_VERSION}"
+              }
+              dependenciesInfo {
+                  includeInApk = false
+                  includeInBundle = false
+              }
+              packaging {
+                  jniLibs {
+                      useLegacyPackaging = false
+                  }
+              }
+              buildTypes {
+                  getByName("release") {
+                      isMinifyEnabled = true
+                      isShrinkResources = true
+                  }
+              }
+          }
+          configurations.all {
+              exclude(group = "com.google.android.gms")
+              exclude(group = "com.google.firebase")
+              exclude(group = "com.google.android.play")
+          }
+          tasks.withType<AbstractArchiveTask>().configureEach {
+              isPreserveFileTimestamps = false
+              isReproducibleFileOrder = true
+          }
+          GRADLE_EOF
+
+      - name: Resolve or auto-bootstrap persistent Android signing keystore
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          DRAFT_NAME="xmemos-android-keystore-internal"
+          BUNDLE_NAME="xmemos-signing-bundle.tar.gz"
+
+          if [ -n "${ANDROID_KEYSTORE_BASE64}" ]; then
+            if [ -z "${ANDROID_KEYSTORE_PASSWORD}" ] || [ -z "${ANDROID_KEY_ALIAS}" ] || [ -z "${ANDROID_KEY_PASSWORD}" ]; then
+              echo "::error::ANDROID_KEYSTORE_BASE64 is set, but ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, or ANDROID_KEY_PASSWORD is missing." >&2
+              exit 1
+            fi
+            printf '%s' "${ANDROID_KEYSTORE_BASE64}" | tr -d '\r\n ' | base64 --decode > "${RUNNER_TEMP}/release.keystore"
+            SIGN_ALIAS="${ANDROID_KEY_ALIAS}"
+            SIGN_PASS="${ANDROID_KEYSTORE_PASSWORD}"
+            SIGN_KEY_PASS="${ANDROID_KEY_PASSWORD}"
+            echo "Using custom ANDROID_KEYSTORE_BASE64 secret (alias=${SIGN_ALIAS})."
+          else
+            echo "No manual ANDROID_KEYSTORE_BASE64 secret configured; using automatic persistent GitHub Draft Release keystore..."
+            DRAFT_JSON="$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq "[.[] | select(.draft == true and .name == \"${DRAFT_NAME}\")][0] // empty")"
+            ASSET_ID=""
+            if [ -n "${DRAFT_JSON}" ]; then
+              ASSET_ID="$(printf '%s' "${DRAFT_JSON}" | jq -r ".assets[] | select(.name == \"${BUNDLE_NAME}\") | .id" | head -n 1)"
+            fi
+
+            if [ -n "${ASSET_ID}" ]; then
+              echo "Found existing persistent Android signing keystore bundle (asset_id=${ASSET_ID}); downloading..."
+              gh api -H "Accept: application/octet-stream" "repos/${GITHUB_REPOSITORY}/releases/assets/${ASSET_ID}" > "${RUNNER_TEMP}/${BUNDLE_NAME}"
+              mkdir -p "${RUNNER_TEMP}/auto-signing"
+              tar -xzf "${RUNNER_TEMP}/${BUNDLE_NAME}" -C "${RUNNER_TEMP}/auto-signing"
+              cp "${RUNNER_TEMP}/auto-signing/release.keystore" "${RUNNER_TEMP}/release.keystore"
+              # shellcheck disable=SC1091
+              source "${RUNNER_TEMP}/auto-signing/signing.env"
+              echo "::add-mask::${SIGN_PASS}"
+              echo "::add-mask::${SIGN_KEY_PASS}"
+            else
+              echo "First-time automatic bootstrap: generating permanent 10,000-day RSA-4096 PKCS12 keystore..."
+              SIGN_ALIAS="xmemos-release"
+              SIGN_PASS="$(openssl rand -hex 24)"
+              SIGN_KEY_PASS="${SIGN_PASS}"
+              echo "::add-mask::${SIGN_PASS}"
+
+              keytool -genkeypair -v \
+                -storetype PKCS12 \
+                -keystore "${RUNNER_TEMP}/release.keystore" \
+                -alias "${SIGN_ALIAS}" \
+                -keyalg RSA -keysize 4096 -validity 10000 \
+                -storepass "${SIGN_PASS}" -keypass "${SIGN_KEY_PASS}" \
+                -dname "CN=Xmemos Release, O=Xmemos, C=ID"
+
+              mkdir -p "${RUNNER_TEMP}/auto-signing"
+              cp "${RUNNER_TEMP}/release.keystore" "${RUNNER_TEMP}/auto-signing/release.keystore"
+              cat << ENV_EOF > "${RUNNER_TEMP}/auto-signing/signing.env"
+          SIGN_ALIAS='${SIGN_ALIAS}'
+          SIGN_PASS='${SIGN_PASS}'
+          SIGN_KEY_PASS='${SIGN_KEY_PASS}'
+          ENV_EOF
+              tar -czf "${RUNNER_TEMP}/${BUNDLE_NAME}" -C "${RUNNER_TEMP}/auto-signing" release.keystore signing.env
+
+              RELEASE_ID=""
+              if [ -n "${DRAFT_JSON}" ]; then
+                RELEASE_ID="$(printf '%s' "${DRAFT_JSON}" | jq -r '.id')"
+              else
+                RELEASE_ID="$(gh api -X POST "repos/${GITHUB_REPOSITORY}/releases" \
+                  -f tag_name="${DRAFT_NAME}" \
+                  -f name="${DRAFT_NAME}" \
+                  -F draft=true \
+                  -F prerelease=false \
+                  -f body="DO NOT DELETE OR PUBLISH. Automatically managed by GitHub Actions to keep Android APK signing keys 100% consistent across every release update." \
+                  --jq '.id')"
+              fi
+
+              curl -fsSL -X POST \
+                -H "Authorization: Bearer ${GH_TOKEN}" \
+                -H "Accept: application/vnd.github+json" \
+                -H "Content-Type: application/gzip" \
+                --data-binary @"${RUNNER_TEMP}/${BUNDLE_NAME}" \
+                "https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets?name=${BUNDLE_NAME}" >/dev/null
+              echo "Saved permanent Android signing keystore to private Draft Release (id=${RELEASE_ID})."
+            fi
+          fi
+
+          keytool -list -keystore "${RUNNER_TEMP}/release.keystore" \
+            -alias "${SIGN_ALIAS}" \
+            -storepass "${SIGN_PASS}" >/dev/null
+
+          {
+            echo "RESOLVED_SIGN_ALIAS=${SIGN_ALIAS}"
+            echo "RESOLVED_SIGN_PASS=${SIGN_PASS}"
+            echo "RESOLVED_SIGN_KEY_PASS=${SIGN_KEY_PASS}"
+            echo "HAS_KEYSTORE=true"
+          } >> "$GITHUB_ENV"
+          echo "Verified persistent Android signing keystore ready (alias=${SIGN_ALIAS})."
+
+      - name: Build, zipalign, and deterministically sign Android APKs
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          mkdir -p dist-release
+          SIGN_PASS="${RESOLVED_SIGN_PASS}"
+          SIGN_ALIAS="${RESOLVED_SIGN_ALIAS}"
+          SIGN_KEY_PASS="${RESOLVED_SIGN_KEY_PASS}"
+
+          build_abi() {
+            local abi_name="$1"
+            local tauri_target="$2"
+            # Remove prior ABI APK outputs and jniLibs symlinks so each split ABI APK bundles strictly its own native library
+            rm -rf src-tauri/gen/android/app/build/outputs/apk src-tauri/gen/android/app/src/main/jniLibs
+            if [ "${tauri_target}" = "universal" ]; then
+              pnpm tauri android build --apk
+            else
+              pnpm tauri android build --apk --target "${tauri_target}"
+            fi
+
+            local raw_apk
+            raw_apk="$(find src-tauri/gen/android/app/build/outputs/apk -type f \( -name '*release-unsigned.apk' -o -name '*release.apk' \) | sort | head -n 1)"
+            if [ -z "${raw_apk}" ]; then
+              echo "ERROR: No release APK found for ${abi_name}" >&2
+              exit 1
+            fi
+            local aligned_apk="${RUNNER_TEMP}/aligned-${abi_name}.apk"
+            local final_apk="dist-release/Xmemos-v${APP_VERSION}-android-${abi_name}-release.apk"
+
+            zipalign -p -f -v 4 "${raw_apk}" "${aligned_apk}"
+            apksigner sign \
+              --ks "${RUNNER_TEMP}/release.keystore" \
+              --ks-key-alias "${SIGN_ALIAS}" \
+              --ks-pass "pass:${SIGN_PASS}" \
+              --key-pass "pass:${SIGN_KEY_PASS}" \
+              --v1-signing-enabled false \
+              --v2-signing-enabled true \
+              --v3-signing-enabled true \
+              --out "${final_apk}" \
+              "${aligned_apk}"
+
+                        apksigner verify --verbose --print-certs "${final_apk}" > "dist-release/Xmemos-v${APP_VERSION}-SIGNING-CERT.txt"
+            aapt2 dump badging "${final_apk}" | grep -E "^package:" | tee /dev/stderr | grep -q "name='org.xmemos.app' versionCode='${ANDROID_VERSION_CODE}' versionName='${APP_VERSION}'" 
+          }
+
+          case "${{ inputs.target_abis }}" in
+            all)
+              build_abi "arm64-v8a" "aarch64"
+              build_abi "armeabi-v7a" "armv7"
+              build_abi "x86_64" "x86_64"
+              build_abi "universal" "universal"
+              ;;
+            arm64-v8a) build_abi "arm64-v8a" "aarch64" ;;
+            armeabi-v7a) build_abi "armeabi-v7a" "armv7" ;;
+            x86_64) build_abi "x86_64" "x86_64" ;;
+            universal) build_abi "universal" "universal" ;;
+            *)
+              echo "ERROR: Unsupported target_abis value: ${{ inputs.target_abis }}" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Verify 1:1 reproducibility (optional second clean pass)
+        if: inputs.verify_reproducibility && (inputs.target_abis == 'all' || inputs.target_abis == 'arm64-v8a')
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          PASS1_APK="dist-release/Xmemos-v${APP_VERSION}-android-arm64-v8a-release.apk"
+          HASH1="$(sha256sum "${PASS1_APK}" | awk '{print $1}')"
+          rm -rf build src-tauri/target/aarch64-linux-android/release src-tauri/gen/android/app/build
+          pnpm build
+          pnpm tauri android build --apk --target aarch64
+          RAW2="$(find src-tauri/gen/android/app/build/outputs/apk -type f \( -name '*release-unsigned.apk' -o -name '*release.apk' \) | sort | head -n 1)"
+          zipalign -p -f -v 4 "${RAW2}" "${RUNNER_TEMP}/aligned-pass2.apk"
+          apksigner sign \
+            --ks "${RUNNER_TEMP}/release.keystore" \
+            --ks-key-alias "${RESOLVED_SIGN_ALIAS}" \
+            --ks-pass "pass:${RESOLVED_SIGN_PASS}" \
+            --key-pass "pass:${RESOLVED_SIGN_KEY_PASS}" \
+            --v1-signing-enabled false \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out "${RUNNER_TEMP}/pass2.apk" \
+            "${RUNNER_TEMP}/aligned-pass2.apk"
+          HASH2="$(sha256sum "${RUNNER_TEMP}/pass2.apk" | awk '{print $1}')"
+          echo "Pass 1 SHA-256: ${HASH1}"
+          echo "Pass 2 SHA-256: ${HASH2}"
+          if [ "${HASH1}" != "${HASH2}" ]; then
+            echo "ERROR: Android APK reproducibility verification FAILED!" >&2
+            exit 1
+          fi
+          echo "SUCCESS: 1:1 identical deterministic APK verified!"
+
+      - name: Upload Android artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: xmemos-android
+          path: dist-release/*
+          if-no-files-found: error
