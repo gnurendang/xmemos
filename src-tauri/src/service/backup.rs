@@ -760,8 +760,16 @@ fn stage_and_validate_import(state: &AppState, source_path: &Path) -> AppResult<
         }
 
         // Verify manifest.json SHA-256 hashes if present
+        const MAX_MANIFEST_JSON_BYTES: u64 = 4 * 1024 * 1024;
         let manifest_path = stage_dir.join("manifest.json");
         let checksum_verified = if manifest_path.exists() {
+            let manifest_len = fs::metadata(&manifest_path)?.len();
+            if manifest_len > MAX_MANIFEST_JSON_BYTES {
+                let _ = fs::remove_dir_all(&stage_dir);
+                return Err(AppError::Backup(
+                    "Archive manifest.json exceeds maximum allowed size (4 MiB)".to_string(),
+                ));
+            }
             let manifest_raw = fs::read_to_string(&manifest_path)?;
             let manifest: BundleManifest = serde_json::from_str(&manifest_raw)?;
             let actual_db_sha = sha256_file(&staged_db)?;

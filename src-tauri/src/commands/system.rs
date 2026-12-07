@@ -519,9 +519,13 @@ pub async fn system_focus_main_route(
         .center()
         .decorations(false)
         .background_color(bg)
-        .visible(true)
+        .visible(false)
         .build()
         .map_err(|e| AppError::Internal(format!("Failed to reopen main window: {e}")))?;
+        if let Ok(saved_win) = state.main_window_state.lock() {
+            crate::service::window_state::restore_main_window_state(&win, &saved_win);
+        }
+        let _ = win.show();
         let _ = win.set_focus();
     }
 

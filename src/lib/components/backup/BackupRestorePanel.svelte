@@ -417,7 +417,7 @@
 		</DialogButton>
 		<DialogButton
 			strong
-			class="!bg-[#007aff] dark:!bg-[#0a84ff] !text-white !font-semibold"
+			class="!bg-[var(--xm-accent-btn)] !text-white !font-semibold"
 			onclick={confirmAtomicImport}
 		>
 			{i18n.t('common.restore')}

@@ -120,16 +120,17 @@ pub struct MemoDraft {
     pub updated_ts: i64,
 }
 
-fn hydrate_memo_view(conn: &rusqlite::Connection, m: Memo) -> AppResult<MemoView> {
+fn hydrate_memo_view(
+    conn: &rusqlite::Connection,
+    m: Memo,
+    viewer_id: Option<i64>,
+) -> AppResult<MemoView> {
     let creator = user::get_user_by_id(conn, m.creator_id)?;
     let resources = resource::list_resources_for_memo(conn, m.id)?;
     let relations = memo_relation::list_relations_for_memo(conn, m.id)?;
     let content_id = format!("memos/{}", m.uid);
     let reactions = reaction::list_reactions_for_content(conn, &content_id)?;
-    let comment_count = relations
-        .iter()
-        .filter(|r| r.related_memo_id == m.id && r.r#type == "COMMENT")
-        .count();
+    let comment_count = memo_relation::count_visible_descendant_comments(conn, m.id, viewer_id)?;
     Ok(MemoView {
         memo: m,
         creator,
@@ -267,7 +268,7 @@ pub fn memo_create(state: State<'_, AppState>, payload: CreateMemoPayload) -> Ap
             }
         }
 
-        hydrate_memo_view(conn, m)
+        hydrate_memo_view(conn, m, Some(current.id))
     })?;
 
     search::upsert_memo_fts(&state, &created.memo)?;
@@ -312,7 +313,7 @@ pub fn memo_list(state: State<'_, AppState>, payload: ListMemosPayload) -> AppRe
         let memos = memo::list_memos(conn, viewer_id, &filter)?;
         let mut views = Vec::with_capacity(memos.len());
         for m in memos {
-            views.push(hydrate_memo_view(conn, m)?);
+            views.push(hydrate_memo_view(conn, m, viewer_id)?);
         }
         Ok(views)
     })
@@ -329,7 +330,7 @@ pub fn memo_get_by_uid(state: State<'_, AppState>, uid: String) -> AppResult<Mem
                 "You do not have permission to view this memo".to_string(),
             ));
         }
-        hydrate_memo_view(conn, m)
+        hydrate_memo_view(conn, m, viewer_id)
     })
 }
 
@@ -342,7 +343,7 @@ pub fn memo_list_comments(state: State<'_, AppState>, memo_id: i64) -> AppResult
         for cid in comment_ids {
             if let Some(m) = memo::get_memo_by_id(conn, cid)? {
                 if m.row_status == "NORMAL" && can_view_memo(&m, viewer_id) {
-                    views.push(hydrate_memo_view(conn, m)?);
+                    views.push(hydrate_memo_view(conn, m, viewer_id)?);
                 }
             }
         }
@@ -404,7 +405,7 @@ pub fn memo_update(state: State<'_, AppState>, payload: UpdateMemoPayload) -> Ap
             resource::bind_resources_to_memo(conn, m.id, res_ids, current.id)?;
         }
 
-        hydrate_memo_view(conn, m)
+        hydrate_memo_view(conn, m, Some(current.id))
     })?;
 
     search::upsert_memo_fts(&state, &updated.memo)?;
@@ -440,7 +441,7 @@ pub fn memo_toggle_task(
                 clear_location: false,
             },
         )?;
-        hydrate_memo_view(conn, m)
+        hydrate_memo_view(conn, m, Some(current.id))
     })?;
 
     search::upsert_memo_fts(&state, &updated.memo)?;

@@ -84,6 +84,12 @@
 	--xm-macos-nav-hover: rgba(15, 23, 42, 0.055);
 	--xm-macos-nav-active: rgba(0, 102, 204, 0.13);
 
+	/* Activity heatmap intensity (Light) */
+	--xm-heat-1: rgba(0, 102, 204, 0.16);
+	--xm-heat-2: rgba(0, 102, 204, 0.34);
+	--xm-heat-3: rgba(0, 102, 204, 0.68);
+	--xm-heat-4: #0066cc;
+
 	/* Focus ring */
 	--xm-focus-ring: #0066cc;
 }
@@ -144,8 +150,330 @@
 	--xm-macos-nav-hover: rgba(255, 255, 255, 0.07);
 	--xm-macos-nav-active: rgba(59, 158, 255, 0.19);
 
+	/* Activity heatmap intensity (Dark) */
+	--xm-heat-1: rgba(59, 158, 255, 0.22);
+	--xm-heat-2: rgba(59, 158, 255, 0.44);
+	--xm-heat-3: rgba(59, 158, 255, 0.72);
+	--xm-heat-4: #60a5fa;
+
 	/* Focus ring */
 	--xm-focus-ring: #60a5fa;
+}
+
+/* ==========================================================================
+   Per-Account Persistent App Accent Color Themes (WCAG AA/AAA Light & Dark)
+   ========================================================================== */
+[data-accent='indigo'] {
+	--k-color-primary: #4f46e5;
+	--k-color-ios-primary: #4f46e5;
+	--k-color-ios-primary-tint: #6366f1;
+	--k-color-ios-primary-shade: #4338ca;
+	--xm-accent: #4f46e5;
+	--xm-accent-btn: #4f46e5;
+	--xm-accent-btn-hover: #4338ca;
+	--xm-accent-soft: rgba(79, 70, 229, 0.12);
+	--xm-accent-border: rgba(79, 70, 229, 0.28);
+	--xm-macos-nav-active: rgba(79, 70, 229, 0.13);
+	--xm-focus-ring: #4f46e5;
+	--xm-heat-1: rgba(79, 70, 229, 0.16);
+	--xm-heat-2: rgba(79, 70, 229, 0.34);
+	--xm-heat-3: rgba(79, 70, 229, 0.68);
+	--xm-heat-4: #4f46e5;
+	--xm-bg-mesh:
+		radial-gradient(circle at 12% 8%, rgba(99, 102, 241, 0.15), transparent 42%),
+		radial-gradient(circle at 88% 18%, rgba(139, 92, 246, 0.11), transparent 38%),
+		radial-gradient(circle at 50% 92%, rgba(79, 70, 229, 0.08), transparent 45%),
+		#f2f2f7;
+}
+.dark[data-accent='indigo'] {
+	--k-color-primary: #818cf8;
+	--k-color-ios-primary: #818cf8;
+	--k-color-ios-primary-tint: #a5b4fc;
+	--k-color-ios-primary-shade: #6366f1;
+	--xm-accent: #818cf8;
+	--xm-accent-btn: #6366f1;
+	--xm-accent-btn-hover: #4f46e5;
+	--xm-accent-soft: rgba(129, 140, 248, 0.18);
+	--xm-accent-border: rgba(129, 140, 248, 0.36);
+	--xm-macos-nav-active: rgba(129, 140, 248, 0.2);
+	--xm-focus-ring: #818cf8;
+	--xm-heat-1: rgba(129, 140, 248, 0.22);
+	--xm-heat-2: rgba(129, 140, 248, 0.44);
+	--xm-heat-3: rgba(129, 140, 248, 0.72);
+	--xm-heat-4: #818cf8;
+	--xm-bg-mesh:
+		radial-gradient(circle at 15% 10%, rgba(99, 102, 241, 0.16), transparent 40%),
+		radial-gradient(circle at 85% 22%, rgba(139, 92, 246, 0.13), transparent 42%),
+		radial-gradient(circle at 50% 95%, rgba(79, 70, 229, 0.09), transparent 45%),
+		#000000;
+}
+
+[data-accent='purple'] {
+	--k-color-primary: #7c3aed;
+	--k-color-ios-primary: #7c3aed;
+	--k-color-ios-primary-tint: #8b5cf6;
+	--k-color-ios-primary-shade: #6d28d9;
+	--xm-accent: #7c3aed;
+	--xm-accent-btn: #7c3aed;
+	--xm-accent-btn-hover: #6d28d9;
+	--xm-accent-soft: rgba(124, 58, 237, 0.12);
+	--xm-accent-border: rgba(124, 58, 237, 0.28);
+	--xm-macos-nav-active: rgba(124, 58, 237, 0.13);
+	--xm-focus-ring: #7c3aed;
+	--xm-heat-1: rgba(124, 58, 237, 0.16);
+	--xm-heat-2: rgba(124, 58, 237, 0.34);
+	--xm-heat-3: rgba(124, 58, 237, 0.68);
+	--xm-heat-4: #7c3aed;
+	--xm-bg-mesh:
+		radial-gradient(circle at 12% 8%, rgba(168, 85, 247, 0.14), transparent 42%),
+		radial-gradient(circle at 88% 18%, rgba(217, 70, 239, 0.1), transparent 38%),
+		radial-gradient(circle at 50% 92%, rgba(139, 92, 246, 0.08), transparent 45%),
+		#f2f2f7;
+}
+.dark[data-accent='purple'] {
+	--k-color-primary: #c084fc;
+	--k-color-ios-primary: #c084fc;
+	--k-color-ios-primary-tint: #d8b4fe;
+	--k-color-ios-primary-shade: #a855f7;
+	--xm-accent: #c084fc;
+	--xm-accent-btn: #9333ea;
+	--xm-accent-btn-hover: #7e22ce;
+	--xm-accent-soft: rgba(192, 132, 252, 0.18);
+	--xm-accent-border: rgba(192, 132, 252, 0.36);
+	--xm-macos-nav-active: rgba(192, 132, 252, 0.2);
+	--xm-focus-ring: #c084fc;
+	--xm-heat-1: rgba(192, 132, 252, 0.22);
+	--xm-heat-2: rgba(192, 132, 252, 0.44);
+	--xm-heat-3: rgba(192, 132, 252, 0.72);
+	--xm-heat-4: #c084fc;
+	--xm-bg-mesh:
+		radial-gradient(circle at 15% 10%, rgba(168, 85, 247, 0.15), transparent 40%),
+		radial-gradient(circle at 85% 22%, rgba(217, 70, 239, 0.12), transparent 42%),
+		radial-gradient(circle at 50% 95%, rgba(139, 92, 246, 0.08), transparent 45%),
+		#000000;
+}
+
+[data-accent='rose'] {
+	--k-color-primary: #e11d48;
+	--k-color-ios-primary: #e11d48;
+	--k-color-ios-primary-tint: #f43f5e;
+	--k-color-ios-primary-shade: #be123c;
+	--xm-accent: #be123c;
+	--xm-accent-btn: #e11d48;
+	--xm-accent-btn-hover: #be123c;
+	--xm-accent-soft: rgba(225, 29, 72, 0.12);
+	--xm-accent-border: rgba(225, 29, 72, 0.28);
+	--xm-macos-nav-active: rgba(225, 29, 72, 0.13);
+	--xm-focus-ring: #e11d48;
+	--xm-heat-1: rgba(225, 29, 72, 0.16);
+	--xm-heat-2: rgba(225, 29, 72, 0.34);
+	--xm-heat-3: rgba(225, 29, 72, 0.68);
+	--xm-heat-4: #e11d48;
+	--xm-bg-mesh:
+		radial-gradient(circle at 12% 8%, rgba(244, 63, 94, 0.14), transparent 42%),
+		radial-gradient(circle at 88% 18%, rgba(236, 72, 153, 0.1), transparent 38%),
+		radial-gradient(circle at 50% 92%, rgba(251, 113, 133, 0.08), transparent 45%),
+		#f2f2f7;
+}
+.dark[data-accent='rose'] {
+	--k-color-primary: #fb7185;
+	--k-color-ios-primary: #fb7185;
+	--k-color-ios-primary-tint: #fda4af;
+	--k-color-ios-primary-shade: #f43f5e;
+	--xm-accent: #fb7185;
+	--xm-accent-btn: #e11d48;
+	--xm-accent-btn-hover: #be123c;
+	--xm-accent-soft: rgba(251, 113, 133, 0.18);
+	--xm-accent-border: rgba(251, 113, 133, 0.36);
+	--xm-macos-nav-active: rgba(251, 113, 133, 0.2);
+	--xm-focus-ring: #fb7185;
+	--xm-heat-1: rgba(251, 113, 133, 0.22);
+	--xm-heat-2: rgba(251, 113, 133, 0.44);
+	--xm-heat-3: rgba(251, 113, 133, 0.72);
+	--xm-heat-4: #fb7185;
+	--xm-bg-mesh:
+		radial-gradient(circle at 15% 10%, rgba(244, 63, 94, 0.15), transparent 40%),
+		radial-gradient(circle at 85% 22%, rgba(236, 72, 153, 0.11), transparent 42%),
+		radial-gradient(circle at 50% 95%, rgba(251, 113, 133, 0.08), transparent 45%),
+		#000000;
+}
+
+[data-accent='orange'] {
+	--k-color-primary: #c2410c;
+	--k-color-ios-primary: #c2410c;
+	--k-color-ios-primary-tint: #ea580c;
+	--k-color-ios-primary-shade: #9a3412;
+	--xm-accent: #c2410c;
+	--xm-accent-btn: #c2410c;
+	--xm-accent-btn-hover: #9a3412;
+	--xm-accent-soft: rgba(194, 65, 12, 0.12);
+	--xm-accent-border: rgba(194, 65, 12, 0.28);
+	--xm-macos-nav-active: rgba(194, 65, 12, 0.13);
+	--xm-focus-ring: #c2410c;
+	--xm-heat-1: rgba(234, 88, 12, 0.16);
+	--xm-heat-2: rgba(234, 88, 12, 0.34);
+	--xm-heat-3: rgba(194, 65, 12, 0.68);
+	--xm-heat-4: #c2410c;
+	--xm-bg-mesh:
+		radial-gradient(circle at 12% 8%, rgba(249, 115, 22, 0.14), transparent 42%),
+		radial-gradient(circle at 88% 18%, rgba(245, 158, 11, 0.11), transparent 38%),
+		radial-gradient(circle at 50% 92%, rgba(234, 88, 12, 0.08), transparent 45%),
+		#f2f2f7;
+}
+.dark[data-accent='orange'] {
+	--k-color-primary: #fb923c;
+	--k-color-ios-primary: #fb923c;
+	--k-color-ios-primary-tint: #fdba74;
+	--k-color-ios-primary-shade: #f97316;
+	--xm-accent: #fb923c;
+	--xm-accent-btn: #ea580c;
+	--xm-accent-btn-hover: #c2410c;
+	--xm-accent-soft: rgba(251, 146, 60, 0.18);
+	--xm-accent-border: rgba(251, 146, 60, 0.36);
+	--xm-macos-nav-active: rgba(251, 146, 60, 0.2);
+	--xm-focus-ring: #fb923c;
+	--xm-heat-1: rgba(251, 146, 60, 0.22);
+	--xm-heat-2: rgba(251, 146, 60, 0.44);
+	--xm-heat-3: rgba(251, 146, 60, 0.72);
+	--xm-heat-4: #fb923c;
+	--xm-bg-mesh:
+		radial-gradient(circle at 15% 10%, rgba(249, 115, 22, 0.15), transparent 40%),
+		radial-gradient(circle at 85% 22%, rgba(245, 158, 11, 0.11), transparent 42%),
+		radial-gradient(circle at 50% 95%, rgba(234, 88, 12, 0.08), transparent 45%),
+		#000000;
+}
+
+[data-accent='emerald'] {
+	--k-color-primary: #047857;
+	--k-color-ios-primary: #047857;
+	--k-color-ios-primary-tint: #059669;
+	--k-color-ios-primary-shade: #065f46;
+	--xm-accent: #047857;
+	--xm-accent-btn: #047857;
+	--xm-accent-btn-hover: #065f46;
+	--xm-accent-soft: rgba(4, 120, 87, 0.12);
+	--xm-accent-border: rgba(4, 120, 87, 0.28);
+	--xm-macos-nav-active: rgba(4, 120, 87, 0.13);
+	--xm-focus-ring: #047857;
+	--xm-heat-1: rgba(5, 150, 105, 0.16);
+	--xm-heat-2: rgba(5, 150, 105, 0.34);
+	--xm-heat-3: rgba(4, 120, 87, 0.68);
+	--xm-heat-4: #047857;
+	--xm-bg-mesh:
+		radial-gradient(circle at 12% 8%, rgba(16, 185, 129, 0.14), transparent 42%),
+		radial-gradient(circle at 88% 18%, rgba(20, 184, 166, 0.1), transparent 38%),
+		radial-gradient(circle at 50% 92%, rgba(5, 150, 105, 0.08), transparent 45%),
+		#f2f2f7;
+}
+.dark[data-accent='emerald'] {
+	--k-color-primary: #34d399;
+	--k-color-ios-primary: #34d399;
+	--k-color-ios-primary-tint: #6ee7b7;
+	--k-color-ios-primary-shade: #10b981;
+	--xm-accent: #34d399;
+	--xm-accent-btn: #059669;
+	--xm-accent-btn-hover: #047857;
+	--xm-accent-soft: rgba(52, 211, 153, 0.18);
+	--xm-accent-border: rgba(52, 211, 153, 0.36);
+	--xm-macos-nav-active: rgba(52, 211, 153, 0.2);
+	--xm-focus-ring: #34d399;
+	--xm-heat-1: rgba(52, 211, 153, 0.22);
+	--xm-heat-2: rgba(52, 211, 153, 0.44);
+	--xm-heat-3: rgba(52, 211, 153, 0.72);
+	--xm-heat-4: #34d399;
+	--xm-bg-mesh:
+		radial-gradient(circle at 15% 10%, rgba(16, 185, 129, 0.15), transparent 40%),
+		radial-gradient(circle at 85% 22%, rgba(20, 184, 166, 0.11), transparent 42%),
+		radial-gradient(circle at 50% 95%, rgba(5, 150, 105, 0.08), transparent 45%),
+		#000000;
+}
+
+[data-accent='teal'] {
+	--k-color-primary: #0f766e;
+	--k-color-ios-primary: #0f766e;
+	--k-color-ios-primary-tint: #0d9488;
+	--k-color-ios-primary-shade: #115e59;
+	--xm-accent: #0f766e;
+	--xm-accent-btn: #0f766e;
+	--xm-accent-btn-hover: #115e59;
+	--xm-accent-soft: rgba(15, 118, 110, 0.12);
+	--xm-accent-border: rgba(15, 118, 110, 0.28);
+	--xm-macos-nav-active: rgba(15, 118, 110, 0.13);
+	--xm-focus-ring: #0f766e;
+	--xm-heat-1: rgba(13, 148, 136, 0.16);
+	--xm-heat-2: rgba(13, 148, 136, 0.34);
+	--xm-heat-3: rgba(15, 118, 110, 0.68);
+	--xm-heat-4: #0f766e;
+	--xm-bg-mesh:
+		radial-gradient(circle at 12% 8%, rgba(20, 184, 166, 0.14), transparent 42%),
+		radial-gradient(circle at 88% 18%, rgba(6, 182, 212, 0.1), transparent 38%),
+		radial-gradient(circle at 50% 92%, rgba(13, 148, 136, 0.08), transparent 45%),
+		#f2f2f7;
+}
+.dark[data-accent='teal'] {
+	--k-color-primary: #2dd4bf;
+	--k-color-ios-primary: #2dd4bf;
+	--k-color-ios-primary-tint: #5eead4;
+	--k-color-ios-primary-shade: #14b8a6;
+	--xm-accent: #2dd4bf;
+	--xm-accent-btn: #0d9488;
+	--xm-accent-btn-hover: #0f766e;
+	--xm-accent-soft: rgba(45, 212, 191, 0.18);
+	--xm-accent-border: rgba(45, 212, 191, 0.36);
+	--xm-macos-nav-active: rgba(45, 212, 191, 0.2);
+	--xm-focus-ring: #2dd4bf;
+	--xm-heat-1: rgba(45, 212, 191, 0.22);
+	--xm-heat-2: rgba(45, 212, 191, 0.44);
+	--xm-heat-3: rgba(45, 212, 191, 0.72);
+	--xm-heat-4: #2dd4bf;
+	--xm-bg-mesh:
+		radial-gradient(circle at 15% 10%, rgba(20, 184, 166, 0.15), transparent 40%),
+		radial-gradient(circle at 85% 22%, rgba(6, 182, 212, 0.11), transparent 42%),
+		radial-gradient(circle at 50% 95%, rgba(13, 148, 136, 0.08), transparent 45%),
+		#000000;
+}
+
+[data-accent='graphite'] {
+	--k-color-primary: #334155;
+	--k-color-ios-primary: #334155;
+	--k-color-ios-primary-tint: #475569;
+	--k-color-ios-primary-shade: #1e293b;
+	--xm-accent: #334155;
+	--xm-accent-btn: #334155;
+	--xm-accent-btn-hover: #1e293b;
+	--xm-accent-soft: rgba(51, 65, 85, 0.12);
+	--xm-accent-border: rgba(51, 65, 85, 0.28);
+	--xm-macos-nav-active: rgba(51, 65, 85, 0.13);
+	--xm-focus-ring: #334155;
+	--xm-heat-1: rgba(51, 65, 85, 0.16);
+	--xm-heat-2: rgba(51, 65, 85, 0.34);
+	--xm-heat-3: rgba(51, 65, 85, 0.68);
+	--xm-heat-4: #334155;
+	--xm-bg-mesh:
+		radial-gradient(circle at 12% 8%, rgba(100, 116, 139, 0.12), transparent 42%),
+		radial-gradient(circle at 88% 18%, rgba(71, 85, 105, 0.09), transparent 38%),
+		#f2f2f7;
+}
+.dark[data-accent='graphite'] {
+	--k-color-primary: #cbd5e1;
+	--k-color-ios-primary: #cbd5e1;
+	--k-color-ios-primary-tint: #e2e8f0;
+	--k-color-ios-primary-shade: #94a3b8;
+	--xm-accent: #cbd5e1;
+	--xm-accent-btn: #475569;
+	--xm-accent-btn-hover: #334155;
+	--xm-accent-soft: rgba(203, 213, 225, 0.16);
+	--xm-accent-border: rgba(203, 213, 225, 0.34);
+	--xm-macos-nav-active: rgba(203, 213, 225, 0.18);
+	--xm-focus-ring: #cbd5e1;
+	--xm-heat-1: rgba(203, 213, 225, 0.2);
+	--xm-heat-2: rgba(203, 213, 225, 0.4);
+	--xm-heat-3: rgba(203, 213, 225, 0.68);
+	--xm-heat-4: #cbd5e1;
+	--xm-bg-mesh:
+		radial-gradient(circle at 15% 10%, rgba(148, 163, 184, 0.12), transparent 40%),
+		radial-gradient(circle at 85% 22%, rgba(100, 116, 139, 0.1), transparent 42%),
+		#000000;
 }
 
 /* User-configurable glass intensity */
@@ -797,7 +1125,7 @@ input[type='search']::-webkit-search-results-decoration {
 	border-radius: 9999px;
 	background: #ffffff;
 	color: #111827;
-	border: 2px solid #007aff;
+	border: 2px solid var(--xm-accent-btn);
 	font-size: 12px;
 	font-weight: 700;
 	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
@@ -806,7 +1134,7 @@ input[type='search']::-webkit-search-results-decoration {
 .dark .xm-map-cluster {
 	background: #1c1c1e;
 	color: #f4f4f5;
-	border-color: #60a5fa;
+	border-color: var(--xm-accent);
 }
 .xm-map-pin {
 	display: flex;
@@ -815,7 +1143,7 @@ input[type='search']::-webkit-search-results-decoration {
 	width: 30px;
 	height: 30px;
 	border-radius: 9999px;
-	background: #007aff;
+	background: var(--xm-accent-btn);
 	color: #ffffff;
 	border: 2.5px solid #ffffff;
 	font-size: 12px;

@@ -424,3 +424,158 @@ fn test_smart_image_compression_to_webp_and_resize_and_gif_preservation() {
     assert_eq!(saved_gif.r#type, "image/gif");
     assert_eq!(saved_gif.size as usize, gif_bytes.len());
 }
+
+#[test]
+fn recursive_comment_count_excludes_archived_and_counts_nested_descendants() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let state = AppState::initialize(
+        dir.path().join("db"),
+        dir.path().join("media"),
+        dir.path().join("cache"),
+        "1.0.1".to_string(),
+    )
+    .expect("init state");
+
+    state
+        .with_memos_db(|conn| {
+            let host = user::create_user(
+                conn,
+                &user::CreateUserInput {
+                    username: "host".to_string(),
+                    role: "HOST".to_string(),
+                    email: String::new(),
+                    nickname: "Host".to_string(),
+                    password_hash: "hash".to_string(),
+                    avatar_url: String::new(),
+                    description: String::new(),
+                },
+            )?;
+            let root = memo::create_memo(
+                conn,
+                &memo::CreateMemoInput {
+                    uid: "rootmemo".to_string(),
+                    creator_id: host.id,
+                    content: "Hallo Guys".to_string(),
+                    visibility: "PUBLIC".to_string(),
+                    pinned: false,
+                    created_ts: None,
+                    location: None,
+                },
+            )?;
+            let c1 = memo::create_memo(
+                conn,
+                &memo::CreateMemoInput {
+                    uid: "comment1".to_string(),
+                    creator_id: host.id,
+                    content: "GEGE".to_string(),
+                    visibility: "PUBLIC".to_string(),
+                    pinned: false,
+                    created_ts: None,
+                    location: None,
+                },
+            )?;
+            let c2 = memo::create_memo(
+                conn,
+                &memo::CreateMemoInput {
+                    uid: "comment2".to_string(),
+                    creator_id: host.id,
+                    content: "WOILAH".to_string(),
+                    visibility: "PUBLIC".to_string(),
+                    pinned: false,
+                    created_ts: None,
+                    location: None,
+                },
+            )?;
+            let r1 = memo::create_memo(
+                conn,
+                &memo::CreateMemoInput {
+                    uid: "reply1".to_string(),
+                    creator_id: host.id,
+                    content: "Nested 1".to_string(),
+                    visibility: "PUBLIC".to_string(),
+                    pinned: false,
+                    created_ts: None,
+                    location: None,
+                },
+            )?;
+            let r2 = memo::create_memo(
+                conn,
+                &memo::CreateMemoInput {
+                    uid: "reply2".to_string(),
+                    creator_id: host.id,
+                    content: "Nested 2".to_string(),
+                    visibility: "PUBLIC".to_string(),
+                    pinned: false,
+                    created_ts: None,
+                    location: None,
+                },
+            )?;
+
+            memo_relation::upsert_relation(conn, c1.id, root.id, "COMMENT")?;
+            memo_relation::upsert_relation(conn, c2.id, root.id, "COMMENT")?;
+            memo_relation::upsert_relation(conn, r1.id, c1.id, "COMMENT")?;
+            memo_relation::upsert_relation(conn, r2.id, c1.id, "COMMENT")?;
+
+            assert_eq!(
+                memo_relation::count_visible_descendant_comments(conn, root.id, Some(host.id))?,
+                4
+            );
+            assert_eq!(
+                memo_relation::count_visible_descendant_comments(conn, c1.id, Some(host.id))?,
+                2
+            );
+            assert_eq!(
+                memo_relation::count_visible_descendant_comments(conn, c2.id, Some(host.id))?,
+                0
+            );
+
+            // Archiving one nested reply must immediately reduce both c1 and root counts
+            memo::update_memo(
+                conn,
+                &memo::UpdateMemoInput {
+                    id: r2.id,
+                    content: None,
+                    visibility: None,
+                    pinned: None,
+                    row_status: Some("ARCHIVED".to_string()),
+                    created_ts: None,
+                    location: None,
+                    clear_location: false,
+                },
+            )?;
+            assert_eq!(
+                memo_relation::count_visible_descendant_comments(conn, c1.id, Some(host.id))?,
+                1
+            );
+            assert_eq!(
+                memo_relation::count_visible_descendant_comments(conn, root.id, Some(host.id))?,
+                3
+            );
+            Ok(())
+        })
+        .expect("recursive comment count test");
+}
+
+#[test]
+fn auth_rate_limiter_blocks_after_five_failures_and_resets_on_success() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let state = AppState::initialize(
+        dir.path().join("db"),
+        dir.path().join("media"),
+        dir.path().join("cache"),
+        "1.0.2".to_string(),
+    )
+    .expect("init state");
+
+    let key = "pin:42";
+    for _ in 0..4 {
+        assert!(state.check_auth_rate_limit(key).is_ok());
+        state.record_auth_failure(key);
+    }
+    assert!(state.check_auth_rate_limit(key).is_ok());
+    state.record_auth_failure(key);
+    assert!(state.check_auth_rate_limit(key).is_err());
+
+    state.clear_auth_failures(key);
+    assert!(state.check_auth_rate_limit(key).is_ok());
+}

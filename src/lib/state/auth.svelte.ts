@@ -18,6 +18,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { authApi } from '#lib/api/auth.ts';
+import { themeState } from '#lib/state/theme.svelte.ts';
 import type { User, UserLockConfig } from '#lib/types/user.ts';
 import { supportsAndroidBiometric } from '#lib/utils/platform.ts';
 
@@ -87,6 +88,7 @@ class AuthState {
 			if (snap.currentUser && typeof snap.currentUser.id === 'number') {
 				this.currentUser = snap.currentUser;
 				this.initialized = true;
+				themeState.syncForAccount(snap.currentUser.id);
 			}
 		} catch {
 			// Ignore malformed snapshot
@@ -129,6 +131,7 @@ class AuthState {
 				}
 			}
 			this.persistSnapshot();
+			themeState.syncForAccount(this.currentUser?.id ?? null);
 		} catch {
 			// Browser preview fallback when running outside Tauri runtime
 			this.hasHost = false;
@@ -136,6 +139,7 @@ class AuthState {
 			this.localUsers = [];
 			this.requirePasswordAfterSignOut = false;
 			clearAllCachedSnapshots();
+			themeState.syncForAccount(null);
 		} finally {
 			this.initialized = true;
 		}

@@ -145,8 +145,10 @@
 									confirmLabel: i18n.t('common.delete'),
 									onConfirm: async () => {
 										await memoApi.delete(v.memo.id);
-										comments = comments.filter((item) => item.memo.id !== v.memo.id);
 										toastState.show(i18n.t('memo.commentDeleted'), 'info');
+										if (memoView) {
+											await loadDetail(memoView.memo.uid);
+										}
 									}
 								});
 							}}

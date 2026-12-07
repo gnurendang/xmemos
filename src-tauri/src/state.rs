@@ -17,7 +17,9 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use std::collections::HashMap;
 use std::fs;
+use std::time::{Duration, Instant};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, MutexGuard};
@@ -26,6 +28,43 @@ use rusqlite::Connection;
 
 use crate::error::{AppError, AppResult};
 use crate::store::db::{open_local_db, open_memos_db};
+
+
+/// In-memory brute-force rate limiter for local PIN and password verification.
+/// Locks out after 5 consecutive failures with exponential backoff (15s..300s) and resets on success.
+#[derive(Default)]
+pub struct AuthRateLimiter {
+    entries: HashMap<String, (u32, Option<Instant>)>,
+}
+
+impl AuthRateLimiter {
+    pub fn check_allowed(&mut self, key: &str) -> AppResult<()> {
+        let now = Instant::now();
+        if let Some((_, Some(until))) = self.entries.get(key) {
+            if now < *until {
+                let wait_secs = until.saturating_duration_since(now).as_secs().max(1);
+                return Err(AppError::Unauthorized(format!(
+                    "Too many failed attempts. Please try again in {wait_secs}s."
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn record_failure(&mut self, key: &str) {
+        let entry = self.entries.entry(key.to_string()).or_insert((0, None));
+        entry.0 = entry.0.saturating_add(1);
+        if entry.0 >= 5 {
+            let exp = (entry.0 - 5).min(5);
+            let secs = (15_u64.saturating_mul(1_u64 << exp)).min(300);
+            entry.1 = Some(Instant::now() + Duration::from_secs(secs));
+        }
+    }
+
+    pub fn clear(&mut self, key: &str) {
+        self.entries.remove(key);
+    }
+}
 
 pub struct AppState {
     pub memos_db_path: PathBuf,
@@ -37,6 +76,9 @@ pub struct AppState {
     pub local_conn: Mutex<Connection>,
     pub active_user_id: Mutex<Option<i64>>,
     pub sticky_launch_only: AtomicBool,
+    pub auth_rate_limiter: Mutex<AuthRateLimiter>,
+    #[cfg(desktop)]
+    pub main_window_state: Mutex<crate::service::window_state::MainWindowState>,
 }
 
 impl AppState {
@@ -82,6 +124,9 @@ impl AppState {
                 }
             });
 
+        #[cfg(desktop)]
+        let main_window_state = crate::service::window_state::load_main_window_state(&local_conn);
+
         Ok(Self {
             memos_db_path,
             local_db_path,
@@ -92,6 +137,9 @@ impl AppState {
             local_conn: Mutex::new(local_conn),
             active_user_id: Mutex::new(restored_user_id),
             sticky_launch_only: AtomicBool::new(false),
+            auth_rate_limiter: Mutex::new(AuthRateLimiter::default()),
+            #[cfg(desktop)]
+            main_window_state: Mutex::new(main_window_state),
         })
     }
 
@@ -162,6 +210,10 @@ impl AppState {
             }
         }
         if let Ok(local) = self.local_conn.try_lock() {
+            #[cfg(desktop)]
+            if let Ok(win_state) = self.main_window_state.try_lock() {
+                crate::service::window_state::save_main_window_state(&local, &win_state);
+            }
             let _ = local.execute_batch("PRAGMA wal_checkpoint(PASSIVE); PRAGMA optimize;");
         }
     }
@@ -210,6 +262,27 @@ impl AppState {
             rusqlite::params![user_id, now],
         )?;
         Ok(())
+    }
+
+
+    pub fn check_auth_rate_limit(&self, key: &str) -> AppResult<()> {
+        let mut guard = self
+            .auth_rate_limiter
+            .lock()
+            .map_err(|e| AppError::Internal(format!("auth_rate_limiter lock poisoned: {e}")))?;
+        guard.check_allowed(key)
+    }
+
+    pub fn record_auth_failure(&self, key: &str) {
+        if let Ok(mut guard) = self.auth_rate_limiter.lock() {
+            guard.record_failure(key);
+        }
+    }
+
+    pub fn clear_auth_failures(&self, key: &str) {
+        if let Ok(mut guard) = self.auth_rate_limiter.lock() {
+            guard.clear(key);
+        }
     }
 
     pub fn assets_dir(&self) -> PathBuf {

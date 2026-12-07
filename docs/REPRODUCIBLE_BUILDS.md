@@ -26,13 +26,13 @@ Xmemos produces deterministic, auditable, and supply-chain-hardened release buil
 ./scripts/verify-repro.sh aarch64
 
 # Verify SHA-256 checksums
-sha256sum -c --ignore-missing Xmemos-v1.0.0-SHA256SUMS.txt
+sha256sum -c --ignore-missing Xmemos-v1.0.2-SHA256SUMS.txt
 
 # Verify Android APK signature & certificate fingerprints
-apksigner verify --verbose --print-certs Xmemos-v1.0.0-android-arm64-v8a-release.apk
+apksigner verify --verbose --print-certs Xmemos-v1.0.2-android-arm64-v8a-release.apk
 
 # Verify GitHub SLSA Build Provenance attestation (public repositories)
-gh attestation verify Xmemos-v1.0.0-linux-x86_64.AppImage --repo <OWNER>/<REPO>
+gh attestation verify Xmemos-v1.0.2-linux-x86_64.AppImage --repo <OWNER>/<REPO>
 ```
 
 ## Persistent Android Release Signing

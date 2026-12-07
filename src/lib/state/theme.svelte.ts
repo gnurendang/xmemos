@@ -22,12 +22,62 @@ import { systemApi } from '#lib/api/system.ts';
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type GlassIntensity = 'liquid' | 'subtle' | 'solid';
 export type DensityMode = 'comfortable' | 'compact';
+export type AccentTheme =
+	| 'blue'
+	| 'indigo'
+	| 'purple'
+	| 'rose'
+	| 'orange'
+	| 'emerald'
+	| 'teal'
+	| 'graphite';
+
+export const ACCENT_THEMES: ReadonlyArray<{
+	id: AccentTheme;
+	swatchLight: string;
+	swatchDark: string;
+}> = [
+	{ id: 'blue', swatchLight: '#0066cc', swatchDark: '#0a84ff' },
+	{ id: 'indigo', swatchLight: '#4f46e5', swatchDark: '#6366f1' },
+	{ id: 'purple', swatchLight: '#7c3aed', swatchDark: '#a855f7' },
+	{ id: 'rose', swatchLight: '#e11d48', swatchDark: '#f43f5e' },
+	{ id: 'orange', swatchLight: '#c2410c', swatchDark: '#f97316' },
+	{ id: 'emerald', swatchLight: '#047857', swatchDark: '#10b981' },
+	{ id: 'teal', swatchLight: '#0f766e', swatchDark: '#14b8a6' },
+	{ id: 'graphite', swatchLight: '#334155', swatchDark: '#94a3b8' }
+];
+
+export function isValidAccentTheme(value: unknown): value is AccentTheme {
+	return (
+		value === 'blue' ||
+		value === 'indigo' ||
+		value === 'purple' ||
+		value === 'rose' ||
+		value === 'orange' ||
+		value === 'emerald' ||
+		value === 'teal' ||
+		value === 'graphite'
+	);
+}
+
+const ACCENT_ACTIVE_STORAGE_KEY = 'xmemos.accent.active';
+
+function accentLocalStorageKey(userId: number | null): string {
+	return userId !== null ? `xmemos.accent.u.${userId}` : 'xmemos.accent.guest';
+}
+
+function accentDbPrefKey(userId: number | null): string {
+	return userId !== null ? `accent_theme:user:${userId}` : 'accent_theme:guest';
+}
 
 class ThemeState {
 	mode = $state<ThemeMode>('system');
 	glass = $state<GlassIntensity>('liquid');
 	density = $state<DensityMode>('comfortable');
+	accent = $state<AccentTheme>('blue');
 	systemPrefersDark = $state(false);
+	private activeAccountId: number | null = null;
+	private accentSyncSeq = 0;
 	private initialized = false;
 	private mediaQuery: MediaQueryList | null = null;
 	private mediaListener: ((e: MediaQueryListEvent) => void) | null = null;
@@ -53,6 +103,7 @@ class ThemeState {
 			const storedMode = localStorage.getItem('xmemos.theme');
 			const storedGlass = localStorage.getItem('xmemos.glass');
 			const storedDensity = localStorage.getItem('xmemos.density');
+			const storedAccent = localStorage.getItem(ACCENT_ACTIVE_STORAGE_KEY);
 			if (storedMode === 'system' || storedMode === 'light' || storedMode === 'dark') {
 				this.mode = storedMode;
 			}
@@ -61,6 +112,9 @@ class ThemeState {
 			}
 			if (storedDensity === 'comfortable' || storedDensity === 'compact') {
 				this.density = storedDensity;
+			}
+			if (isValidAccentTheme(storedAccent)) {
+				this.accent = storedAccent;
 			}
 		} catch {
 			// Storage unavailable
@@ -85,6 +139,67 @@ class ThemeState {
 		} else {
 			setTimeout(syncPrefs, 80);
 		}
+	}
+
+	/**
+	 * Loads and applies the isolated Accent Color Theme for the active user account
+	 * (or Guest when signed out). Uses a monotonic sequence guard so rapid account switches
+	 * never race or overwrite another account's saved theme.
+	 */
+	syncForAccount(userId: number | null): void {
+		this.activeAccountId = userId;
+		const seq = ++this.accentSyncSeq;
+
+		let cached: AccentTheme = 'blue';
+		if (typeof window !== 'undefined') {
+			try {
+				const raw = localStorage.getItem(accentLocalStorageKey(userId));
+				if (isValidAccentTheme(raw)) {
+					cached = raw;
+				}
+				localStorage.setItem(ACCENT_ACTIVE_STORAGE_KEY, cached);
+			} catch {
+				// Ignore storage errors
+			}
+		}
+		this.accent = cached;
+		this.applyToDom();
+
+		void systemApi
+			.getLocalPref(accentDbPrefKey(userId))
+			.then((val) => {
+				if (seq !== this.accentSyncSeq || this.activeAccountId !== userId) return;
+				const resolved: AccentTheme = isValidAccentTheme(val) ? val : cached;
+				this.accent = resolved;
+				if (typeof window !== 'undefined') {
+					try {
+						localStorage.setItem(accentLocalStorageKey(userId), resolved);
+						localStorage.setItem(ACCENT_ACTIVE_STORAGE_KEY, resolved);
+					} catch {
+						// Ignore storage errors
+					}
+				}
+				this.applyToDom();
+			})
+			.catch(() => {});
+	}
+
+	async setAccent(next: AccentTheme, userId?: number | null): Promise<void> {
+		if (!isValidAccentTheme(next)) return;
+		const targetUserId = userId !== undefined ? userId : this.activeAccountId;
+		this.activeAccountId = targetUserId;
+		this.accentSyncSeq += 1;
+		this.accent = next;
+		if (typeof window !== 'undefined') {
+			try {
+				localStorage.setItem(accentLocalStorageKey(targetUserId), next);
+				localStorage.setItem(ACCENT_ACTIVE_STORAGE_KEY, next);
+			} catch {
+				// Ignore storage errors
+			}
+		}
+		this.applyToDom();
+		await systemApi.setLocalPref(accentDbPrefKey(targetUserId), next).catch(() => {});
 	}
 
 	async setMode(next: ThemeMode): Promise<void> {
@@ -125,6 +240,7 @@ class ThemeState {
 		const dark = this.isDark;
 		root.classList.toggle('dark', dark);
 		root.dataset.glass = this.glass;
+		root.dataset.accent = this.accent;
 		root.style.colorScheme = dark ? 'dark' : 'light';
 		void systemApi.setWindowThemeBg(dark).catch(() => {});
 	}

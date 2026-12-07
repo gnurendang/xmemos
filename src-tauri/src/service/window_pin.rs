@@ -136,16 +136,20 @@ fn try_kwin_dbus_keep_above(window_title: &str, keep_above: bool) -> bool {
          }})();\n"
     );
 
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let script_path = std::env::temp_dir().join(format!(
-        "xmemos-kwin-pin-{}-{stamp}.js",
-        std::process::id()
-    ));
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
 
-    if fs::write(&script_path, script_body).is_err() {
+    let nonce = uuid::Uuid::new_v4().simple().to_string();
+    let script_path = std::env::temp_dir().join(format!("xmemos-kwin-pin-{nonce}.js"));
+
+    let write_ok = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&script_path)
+        .and_then(|mut f| f.write_all(script_body.as_bytes()))
+        .is_ok();
+    if !write_ok {
         return false;
     }
 

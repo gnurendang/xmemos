@@ -34,6 +34,8 @@
 
 ## 2. Adaptive Multi-Platform Build & UI Layer
 - **Compile-Time Separation (`XMEMOS_TARGET_PLATFORM`)**: Injects `__XMEMOS_TARGET__` (`android` | `desktop` | `auto`) via `vite.config.ts` so Android-only controls (`.nomedia`, `BiometricPrompt`) are stripped from Desktop builds and Desktop-only window chrome/dialogs are stripped from Android APKs.
+- **Per-Account Color Themes (`src/app.css`, `theme.svelte.ts`)**: 8 WCAG AA/AAA accent palettes (`data-accent`) isolated per local account (`accent_theme:user:<id>` in `xmemos_local.db` + zero-FOUC `app.html` pre-paint).
+- **Desktop Main Window State (`service/window_state.rs`)**: Persists Fullscreen, Maximized, and Normal logical bounds in `xmemos_local.db` (`local_pref`), ignoring minimized coordinates and validating against connected monitors before first show.
 - **Responsive Viewports**:
   - **Mobile (`< 768px`)**: Konsta UI v5 iOS `<Navbar>`, floating `<Fab>`, slide-over `<Panel>`, persistent 120fps scrubbable `BottomTabbar`, and 1–2 column Flexbox Masonry.
   - **Tablet (`768px–1023px`)**: 2-column rail + scrollable main canvas.

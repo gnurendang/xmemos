@@ -86,3 +86,62 @@ pub fn list_comment_ids(conn: &Connection, parent_memo_id: i64) -> AppResult<Vec
         .collect::<Result<Vec<_>, _>>()?;
     Ok(rows)
 }
+
+/// Counts all active (`row_status = 'NORMAL'`) and viewer-visible descendant comments
+/// beneath `root_memo_id` using a cycle-safe SQLite `WITH RECURSIVE` CTE (`UNION`).
+/// Guarantees every parent memo/comment indicator accurately reflects all nested children.
+pub fn count_visible_descendant_comments(
+    conn: &Connection,
+    root_memo_id: i64,
+    viewer_id: Option<i64>,
+) -> AppResult<usize> {
+    let count: i64 = match viewer_id {
+        Some(uid) => conn.query_row(
+            "WITH RECURSIVE descendants(id) AS (
+               SELECT r.memo_id
+               FROM memo_relation r
+               JOIN memo m ON m.id = r.memo_id
+               WHERE r.related_memo_id = ?1
+                 AND r.type = 'COMMENT'
+                 AND m.row_status = 'NORMAL'
+                 AND (m.visibility IN ('PUBLIC', 'PROTECTED') OR m.creator_id = ?2)
+               UNION
+               SELECT r.memo_id
+               FROM memo_relation r
+               JOIN descendants d ON r.related_memo_id = d.id
+               JOIN memo m ON m.id = r.memo_id
+               WHERE r.type = 'COMMENT'
+                 AND r.memo_id != ?1
+                 AND m.row_status = 'NORMAL'
+                 AND (m.visibility IN ('PUBLIC', 'PROTECTED') OR m.creator_id = ?2)
+             )
+             SELECT COUNT(1) FROM descendants",
+            params![root_memo_id, uid],
+            |r| r.get(0),
+        )?,
+        None => conn.query_row(
+            "WITH RECURSIVE descendants(id) AS (
+               SELECT r.memo_id
+               FROM memo_relation r
+               JOIN memo m ON m.id = r.memo_id
+               WHERE r.related_memo_id = ?1
+                 AND r.type = 'COMMENT'
+                 AND m.row_status = 'NORMAL'
+                 AND m.visibility = 'PUBLIC'
+               UNION
+               SELECT r.memo_id
+               FROM memo_relation r
+               JOIN descendants d ON r.related_memo_id = d.id
+               JOIN memo m ON m.id = r.memo_id
+               WHERE r.type = 'COMMENT'
+                 AND r.memo_id != ?1
+                 AND m.row_status = 'NORMAL'
+                 AND m.visibility = 'PUBLIC'
+             )
+             SELECT COUNT(1) FROM descendants",
+            params![root_memo_id],
+            |r| r.get(0),
+        )?,
+    };
+    Ok(usize::try_from(count).unwrap_or(0))
+}

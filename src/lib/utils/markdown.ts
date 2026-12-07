@@ -198,7 +198,9 @@ export function renderMemoMarkdown(markdown: string): string {
 						'aria-hidden',
 						'aria-label',
 						'xmlns'
-					]
+					],
+					FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'form', 'base', 'meta', 'link'],
+					ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto|tel|geo|xmemos-media):|\/|#)/i
 				});
 
 	if (renderCache.size >= MAX_RENDER_CACHE) {

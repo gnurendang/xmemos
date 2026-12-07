@@ -35,9 +35,17 @@ All AI coding agents (Gemini, Claude, GPT, DeepSeek, Copilot, Cursor, Windsurf, 
 - **Backup Hygiene:** Stage exports strictly in `temp/backup_exports/` and always clean up via `backup_finalize_export` in `try/finally`. Keep `prune_backup_history()` (100-row cap / 180-day retention) and paginated lazy loading.
 - **100% Offline Vector Map:** Keep `createOfflineVectorTileLayer` (`zIndex: 1`) beneath `createOfflineOsmTileLayer` (`zIndex: 2`) and Leaflet `zoomSnap: 0` + rAF pinch guard.
 
+- **Accurate Recursive Comment Counts:** ALWAYS compute `comment_count` via `memo_relation::count_visible_descendant_comments()` (cycle-safe SQLite `WITH RECURSIVE` CTE filtering `row_status = 'NORMAL'` and viewer visibility) — NEVER revert to raw 1-level `memo_relation` counting, and always refresh parent `memoView` after deleting a comment in `/memo/[uid]`.
+- **Per-Account Accent Color Theme Isolation:** Store per-account accent color strictly in `xmemos_local.db` (`accent_theme:user:<id>` / `accent_theme:guest`) via `themeState.syncForAccount()` with `accentSyncSeq` race protection. NEVER hardcode blue hex/Tailwind classes (`#007aff`, `#0a84ff`, `bg-sky-*`) where semantic `--xm-accent*` / `--xm-heat-*` CSS tokens apply.
+- **Persistent Desktop Main Window State:** Keep `src-tauri/src/service/window_state.rs` (`#[cfg(desktop)]`) ignoring `is_minimized()` coordinates and validating restored bounds against `available_monitors()` before `window.show()`.
+- **Donate Page & Asset Hygiene:** Keep `/settings/donate` linked from `src/routes/settings/+page.svelte` with lossless `static/trakteer-qr.webp` inside a solid white high-contrast QR container (`bg-white`) and `https://trakteer.id/gnurendang` opened via `plugin:opener|open_url`.
+
 ## 5. CI/CD & Documentation Hygiene
 - **Manual-Only CI/CD:** NEVER add `push`, `pull_request`, or `schedule` triggers to `.github/workflows/release.yml` (`workflow_dispatch` only) or reusable workflows (`workflow_call` only). Never use `secrets: inherit`. Keep persistent Android signing (`xmemos-android-keystore-internal`) and mount-free macOS `ditto` + `hdiutil create` DMG packaging.
 - **No Bloated Docs:** NEVER append chronological per-version patch logs to `docs/ARCHITECTURE.md` or `AGENTS.md`. Keep `ARCHITECTURE.md` strictly current-state and put release history only in `CHANGELOG.md`.
+
+- **Automated CodeQL v4 Security Audit:** Keep `.github/workflows/codeql.yml` on `github/codeql-action/*@v4` (never downgrade to deprecated v3), weekly `schedule` + `workflow_dispatch`, `actions` / `javascript-typescript` / `rust` (`build-mode: none`), `persist-credentials: false`, and least-privilege `permissions`.
+- **Media Protocol, Auth Rate-Limit & XSS Hardening:** NEVER revert `xmemos-media` to `Access-Control-Allow-Origin: *` or drop `nosniff`/`sandbox` CSP headers; NEVER remove `AuthRateLimiter` from `auth_sign_in`, `auth_verify_pin`, or `auth_switch_account`; NEVER remove `create_new(true)` + `0o600` on KWin `/tmp` scripts, the 4 MiB `manifest.json` cap, or `FORBID_TAGS`/`ALLOWED_URI_REGEXP` in `markdown.ts`.
 
 ## 6. Mandatory Pre-Commit Verification
 ```bash

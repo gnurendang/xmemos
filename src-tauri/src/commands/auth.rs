@@ -185,20 +185,31 @@ pub fn auth_sign_up(state: State<'_, AppState>, payload: SignUpPayload) -> AppRe
 
 #[tauri::command]
 pub fn auth_sign_in(state: State<'_, AppState>, payload: SignInPayload) -> AppResult<User> {
-    let record = state
-        .with_memos_db(|conn| user::get_user_with_hash_by_username(conn, &normalize_username(&payload.username)))?
-        .ok_or_else(|| AppError::Unauthorized("Invalid username or password".to_string()))?;
+    let normalized = normalize_username(&payload.username);
+    let rate_key = format!("signin:{normalized}");
+    state.check_auth_rate_limit(&rate_key)?;
+
+    let Some(record) = state
+        .with_memos_db(|conn| user::get_user_with_hash_by_username(conn, &normalized))?
+    else {
+        state.record_auth_failure(&rate_key);
+        return Err(AppError::Unauthorized(
+            "Invalid username or password".to_string(),
+        ));
+    };
 
     if record.user.row_status != "NORMAL" {
         return Err(AppError::Forbidden("This account is archived".to_string()));
     }
 
     if !verify_password(&payload.password, &record.password_hash)? {
+        state.record_auth_failure(&rate_key);
         return Err(AppError::Unauthorized(
             "Invalid username or password".to_string(),
         ));
     }
 
+    state.clear_auth_failures(&rate_key);
     state.set_current_user_id(Some(record.user.id))?;
     Ok(record.user)
 }
@@ -224,19 +235,24 @@ pub fn auth_switch_account(
     let is_signed_out = state.current_user_id()?.is_none();
     let require_pw_after_sign_out = get_require_password_after_sign_out(&state)?;
 
+    let rate_key = format!("switch:{}", record.user.id);
     if is_signed_out && require_pw_after_sign_out {
+        state.check_auth_rate_limit(&rate_key)?;
         let verified = match payload.password.as_deref() {
             Some(pw) if !pw.is_empty() => verify_password(pw, &record.password_hash)?,
             _ => false,
         };
         if !verified {
+            state.record_auth_failure(&rate_key);
             return Err(AppError::Unauthorized(
                 "Password is required to sign back in after signing out".to_string(),
             ));
         }
+        state.clear_auth_failures(&rate_key);
     } else {
         let lock = get_user_lock_config(&state, record.user.id)?;
         if lock.require_unlock_on_switch {
+            state.check_auth_rate_limit(&rate_key)?;
             let mut unlocked = false;
             if payload.biometric_verified == Some(true) && lock.biometric_enabled {
                 unlocked = true;
@@ -256,11 +272,13 @@ pub fn auth_switch_account(
                 }
             }
             if !unlocked {
+                state.record_auth_failure(&rate_key);
                 return Err(AppError::Unauthorized(
                     "Unlock verification (PIN, biometric, or password) required for this account"
                         .to_string(),
                 ));
             }
+            state.clear_auth_failures(&rate_key);
         }
     }
 
@@ -287,5 +305,13 @@ pub fn auth_set_lock_config(
 #[tauri::command]
 pub fn auth_verify_pin(state: State<'_, AppState>, pin: String) -> AppResult<bool> {
     let current = require_authenticated_user(&state)?;
-    auth::verify_user_pin(&state, current.id, &pin)
+    let rate_key = format!("pin:{}", current.id);
+    state.check_auth_rate_limit(&rate_key)?;
+    let ok = auth::verify_user_pin(&state, current.id, &pin)?;
+    if ok {
+        state.clear_auth_failures(&rate_key);
+    } else {
+        state.record_auth_failure(&rate_key);
+    }
+    Ok(ok)
 }

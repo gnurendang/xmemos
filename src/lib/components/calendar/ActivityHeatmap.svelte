@@ -149,15 +149,15 @@
 		}
 
 		if (cell.count === 1) {
-			return `bg-sky-500/20 text-sky-800 dark:bg-sky-400/24 dark:text-sky-100 font-semibold hover:bg-sky-500/30 dark:hover:bg-sky-400/34 ${ring}`;
+			return `bg-[var(--xm-heat-1)] xm-text-primary font-semibold hover:opacity-90 ${ring}`;
 		}
 		if (cell.count <= 3) {
-			return `bg-sky-500/42 text-sky-950 dark:bg-sky-400/46 dark:text-white font-semibold hover:bg-sky-500/52 dark:hover:bg-sky-400/56 ${ring}`;
+			return `bg-[var(--xm-heat-2)] xm-text-primary font-semibold hover:opacity-90 ${ring}`;
 		}
 		if (cell.count <= 6) {
-			return `bg-sky-600/80 text-white dark:bg-sky-400/75 dark:text-slate-950 font-bold ${ring}`;
+			return `bg-[var(--xm-heat-3)] text-white dark:text-slate-950 font-bold ${ring}`;
 		}
-		return `bg-sky-600 text-white dark:bg-sky-300 dark:text-slate-950 font-bold ${ring}`;
+		return `bg-[var(--xm-heat-4)] text-white dark:text-slate-950 font-bold ${ring}`;
 	}
 </script>
 
@@ -246,9 +246,9 @@
 		<div class="flex items-center gap-1 xm-text-muted" aria-hidden="true">
 			<span>{i18n.t('heatmap.less')}</span>
 			<span class="h-2.5 w-2.5 rounded-[3px] bg-slate-900/10 dark:bg-white/10"></span>
-			<span class="h-2.5 w-2.5 rounded-[3px] bg-sky-500/25 dark:bg-sky-400/28"></span>
-			<span class="h-2.5 w-2.5 rounded-[3px] bg-sky-500/50 dark:bg-sky-400/55"></span>
-			<span class="h-2.5 w-2.5 rounded-[3px] bg-sky-600 dark:bg-sky-300"></span>
+			<span class="h-2.5 w-2.5 rounded-[3px] bg-[var(--xm-heat-1)]"></span>
+			<span class="h-2.5 w-2.5 rounded-[3px] bg-[var(--xm-heat-2)]"></span>
+			<span class="h-2.5 w-2.5 rounded-[3px] bg-[var(--xm-heat-4)]"></span>
 			<span>{i18n.t('heatmap.more')}</span>
 		</div>
 	</div>

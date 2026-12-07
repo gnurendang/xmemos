@@ -9,7 +9,7 @@ links = "tauri-plugin-xmemos-storage"
 [dependencies]
 tauri = { version = "2.12.7" }
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 thiserror = "2.0.21"
 
 [build-dependencies]

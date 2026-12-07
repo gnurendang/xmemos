@@ -24,6 +24,7 @@
 	import { BlockTitle, List, ListItem } from 'konsta/svelte';
 	import {
 		HardDrive,
+		Heart,
 		Info,
 		Palette,
 		Server,
@@ -102,6 +103,16 @@
 					{/snippet}
 				</ListItem>
 			{/if}
+			<ListItem
+				link
+				title={i18n.t('settings.donateTitle')}
+				subtitle={i18n.t('settings.donateSub')}
+				onclick={() => goto('/settings/donate')}
+			>
+				{#snippet media()}
+					<Heart class="h-5 w-5 text-rose-600 dark:text-rose-400" aria-hidden="true" />
+				{/snippet}
+			</ListItem>
 			<ListItem
 				link
 				title={i18n.t('settings.aboutTitle')}

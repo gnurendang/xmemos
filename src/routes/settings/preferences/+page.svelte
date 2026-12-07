@@ -21,20 +21,41 @@
 
 <script lang="ts">
 	import { BlockTitle, List, ListItem, Segmented, SegmentedButton, Toggle } from 'konsta/svelte';
-	import { Languages, Monitor, Moon, Sun } from 'lucide-svelte';
+	import { Check, Languages, Monitor, Moon, Palette, Sun } from 'lucide-svelte';
 
 	import { i18n, SUPPORTED_LOCALES, type Locale } from '#lib/i18n/index.svelte.ts';
+	import type { TranslationKey } from '#lib/i18n/types.ts';
 	import { authState } from '#lib/state/auth.svelte.ts';
 	import { confirmDeleteState } from '#lib/state/confirm-delete.svelte.ts';
-	import { themeState } from '#lib/state/theme.svelte.ts';
+	import { ACCENT_THEMES, themeState, type AccentTheme } from '#lib/state/theme.svelte.ts';
 	import { toastState } from '#lib/state/toast.svelte.ts';
 	import AppShell from '#lib/components/layout/AppShell.svelte';
+
+	const ACCENT_LABEL_KEYS: Record<AccentTheme, TranslationKey> = {
+		blue: 'pref.accentBlue',
+		indigo: 'pref.accentIndigo',
+		purple: 'pref.accentPurple',
+		rose: 'pref.accentRose',
+		orange: 'pref.accentOrange',
+		emerald: 'pref.accentEmerald',
+		teal: 'pref.accentTeal',
+		graphite: 'pref.accentGraphite'
+	};
 
 	async function selectLocale(code: Locale): Promise<void> {
 		if (i18n.locale === code) return;
 		await i18n.setLocale(code);
 		const meta = SUPPORTED_LOCALES.find((l) => l.code === code);
 		toastState.show(i18n.t('pref.languageChanged', { name: meta?.nativeName ?? code }), 'success');
+	}
+
+	async function selectAccent(next: AccentTheme): Promise<void> {
+		if (themeState.accent === next) return;
+		await themeState.setAccent(next, authState.currentUser?.id ?? null);
+		toastState.show(
+			i18n.t('pref.accentChanged', { name: i18n.t(ACCENT_LABEL_KEYS[next]) }),
+			'success'
+		);
 	}
 
 	async function toggleConfirmDelete(): Promise<void> {
@@ -122,6 +143,49 @@
 					</span>
 				</SegmentedButton>
 			</Segmented>
+		</section>
+
+		<!-- Per-Account Persistent App Accent Color Theme -->
+		<section class="glass-surface space-y-3 rounded-2xl p-4" aria-labelledby="pref-accent-heading">
+			<div class="flex items-center justify-between gap-2">
+				<h2 id="pref-accent-heading" class="flex items-center gap-1.5 text-sm font-bold xm-text-primary">
+					<Palette class="h-4 w-4 xm-text-accent" aria-hidden="true" />
+					<span>{i18n.t('pref.accentTitle')}</span>
+				</h2>
+				<span
+					class="truncate rounded-full bg-[var(--xm-accent-soft)] px-2.5 py-0.5 text-[11px] font-semibold xm-text-accent"
+				>
+					{authState.currentUser ? `@${authState.currentUser.username}` : i18n.t('pref.accentGuest')}
+				</span>
+			</div>
+			<p class="text-xs leading-relaxed xm-text-secondary">
+				{i18n.t('pref.accentDesc')}
+			</p>
+			<div class="grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup" aria-label={i18n.t('pref.accentTitle')}>
+				{#each ACCENT_THEMES as item (item.id)}
+					{@const selected = themeState.accent === item.id}
+					{@const swatch = themeState.isDark ? item.swatchDark : item.swatchLight}
+					<button
+						type="button"
+						role="radio"
+						aria-checked={selected}
+						onclick={() => selectAccent(item.id)}
+						class="flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-colors cursor-pointer {selected
+							? 'border-[var(--xm-accent-border)] bg-[var(--xm-accent-soft)] font-semibold xm-text-primary'
+							: 'border-[var(--xm-divider)] bg-[var(--xm-surface-subtle)] xm-text-secondary hover:bg-[var(--xm-surface-hover)]'}"
+					>
+						<span
+							class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-white shadow-sm"
+							style="background-color: {swatch};"
+						>
+							{#if selected}
+								<Check class="h-3 w-3 stroke-[3]" aria-hidden="true" />
+							{/if}
+						</span>
+						<span class="truncate text-xs">{i18n.t(ACCENT_LABEL_KEYS[item.id])}</span>
+					</button>
+				{/each}
+			</div>
 		</section>
 
 		<section class="glass-surface space-y-3 rounded-2xl p-4" aria-labelledby="pref-glass-heading">

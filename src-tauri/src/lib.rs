@@ -68,14 +68,35 @@ fn parse_byte_range(range_header: &str, total_len: usize) -> Option<(usize, usiz
     Some((start, end))
 }
 
+fn resolve_allowed_media_origin(request: &tauri::http::Request<Vec<u8>>) -> &'static str {
+    let origin = request
+        .headers()
+        .get(header::ORIGIN)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim);
+    match origin {
+        Some("tauri://localhost") => "tauri://localhost",
+        Some("http://tauri.localhost") => "http://tauri.localhost",
+        Some("https://tauri.localhost") => "https://tauri.localhost",
+        Some("http://localhost:1420") => "http://localhost:1420",
+        Some("http://xmemos-media.localhost") => "http://xmemos-media.localhost",
+        Some("https://xmemos-media.localhost") => "https://xmemos-media.localhost",
+        _ => "tauri://localhost",
+    }
+}
+
 fn handle_media_protocol(
     app: &tauri::AppHandle,
     request: &tauri::http::Request<Vec<u8>>,
 ) -> Response<Vec<u8>> {
+    let allowed_origin = resolve_allowed_media_origin(request);
     if request.method() == tauri::http::Method::OPTIONS {
         return Response::builder()
             .status(StatusCode::NO_CONTENT)
-            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, allowed_origin)
+            .header(header::VARY, "Origin")
+            .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+            .header(header::CONTENT_SECURITY_POLICY, "default-src 'none'; sandbox")
             .header(header::ACCESS_CONTROL_ALLOW_METHODS, "GET, HEAD, OPTIONS")
             .header(header::ACCESS_CONTROL_ALLOW_HEADERS, "Range, Content-Type")
             .body(Vec::new())
@@ -96,7 +117,10 @@ fn handle_media_protocol(
     {
         return Response::builder()
             .status(StatusCode::BAD_REQUEST)
-            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, allowed_origin)
+            .header(header::VARY, "Origin")
+            .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+            .header(header::CONTENT_SECURITY_POLICY, "default-src 'none'; sandbox")
             .body(b"Invalid resource identifier".to_vec())
             .unwrap_or_default();
     }
@@ -109,7 +133,10 @@ fn handle_media_protocol(
         Err(_) => {
             return Response::builder()
                 .status(StatusCode::INTERNAL_SERVER_ERROR)
-                .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, allowed_origin)
+            .header(header::VARY, "Origin")
+            .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+            .header(header::CONTENT_SECURITY_POLICY, "default-src 'none'; sandbox")
                 .body(Vec::new())
                 .unwrap_or_default();
         }
@@ -158,7 +185,10 @@ fn handle_media_protocol(
                             .header(header::ACCEPT_RANGES, "bytes")
                             .header(header::CONTENT_RANGE, format!("bytes {start}-{end}/{total_len}"))
                             .header(header::CONTENT_LENGTH, slice_len.to_string())
-                            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, allowed_origin)
+            .header(header::VARY, "Origin")
+            .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+            .header(header::CONTENT_SECURITY_POLICY, "default-src 'none'; sandbox")
                             .header(header::CACHE_CONTROL, "private, max-age=86400")
                             .body(body)
                             .unwrap_or_default();
@@ -166,7 +196,10 @@ fn handle_media_protocol(
                     return Response::builder()
                         .status(StatusCode::RANGE_NOT_SATISFIABLE)
                         .header(header::CONTENT_RANGE, format!("bytes */{total_len}"))
-                        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, allowed_origin)
+            .header(header::VARY, "Origin")
+            .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+            .header(header::CONTENT_SECURITY_POLICY, "default-src 'none'; sandbox")
                         .body(Vec::new())
                         .unwrap_or_default();
                 }
@@ -177,30 +210,45 @@ fn handle_media_protocol(
                     .header(header::CONTENT_TYPE, mime)
                     .header(header::ACCEPT_RANGES, "bytes")
                     .header(header::CONTENT_LENGTH, total_len.to_string())
-                    .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                    .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, allowed_origin)
+            .header(header::VARY, "Origin")
+            .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+            .header(header::CONTENT_SECURITY_POLICY, "default-src 'none'; sandbox")
                     .header(header::CACHE_CONTROL, "private, max-age=86400")
                     .body(body)
                     .unwrap_or_default()
             }
             Err(_) => Response::builder()
                 .status(StatusCode::NOT_FOUND)
-                .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, allowed_origin)
+            .header(header::VARY, "Origin")
+            .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+            .header(header::CONTENT_SECURITY_POLICY, "default-src 'none'; sandbox")
                 .body(b"Media file not found".to_vec())
                 .unwrap_or_default(),
         },
         Ok(None) => Response::builder()
             .status(StatusCode::NOT_FOUND)
-            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, allowed_origin)
+            .header(header::VARY, "Origin")
+            .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+            .header(header::CONTENT_SECURITY_POLICY, "default-src 'none'; sandbox")
             .body(b"Resource not found".to_vec())
             .unwrap_or_default(),
         Err(crate::error::AppError::Forbidden(_)) => Response::builder()
             .status(StatusCode::FORBIDDEN)
-            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, allowed_origin)
+            .header(header::VARY, "Origin")
+            .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+            .header(header::CONTENT_SECURITY_POLICY, "default-src 'none'; sandbox")
             .body(b"Forbidden".to_vec())
             .unwrap_or_default(),
         Err(_) => Response::builder()
             .status(StatusCode::INTERNAL_SERVER_ERROR)
-            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, allowed_origin)
+            .header(header::VARY, "Origin")
+            .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+            .header(header::CONTENT_SECURITY_POLICY, "default-src 'none'; sandbox")
             .body(Vec::new())
             .unwrap_or_default(),
     }
@@ -323,10 +371,13 @@ pub fn run() {
                 }
             }
 
-            // Ensure frameless integrated macOS-style window header on GNU/Linux, macOS & Windows
+            // Ensure frameless integrated macOS-style window header & restore saved Desktop bounds/fullscreen/maximize
             #[cfg(desktop)]
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.set_decorations(false);
+                if let Ok(saved_win) = app_state.main_window_state.lock() {
+                    crate::service::window_state::restore_main_window_state(&window, &saved_win);
+                }
             }
 
             app.manage(app_state);
@@ -498,20 +549,56 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             #[cfg(desktop)]
-            if let tauri::WindowEvent::Destroyed = event {
+            {
                 let label = window.label();
-                if label.starts_with("sticky-") {
+                if label == "main" {
                     let app = window.app_handle();
-                    let main_visible = app
-                        .get_webview_window("main")
-                        .and_then(|w| w.is_visible().ok())
-                        .unwrap_or(false);
-                    let remaining_sticky = app
-                        .webview_windows()
-                        .keys()
-                        .any(|k| k.starts_with("sticky-") && k != label);
-                    if !main_visible && !remaining_sticky {
-                        app.exit(0);
+                    match event {
+                        tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => {
+                            if let (Some(wv), Some(state)) = (
+                                app.get_webview_window("main"),
+                                app.try_state::<AppState>(),
+                            ) {
+                                if let Ok(mut ws) = state.main_window_state.try_lock() {
+                                    crate::service::window_state::capture_main_window_state(
+                                        &wv, &mut ws,
+                                    );
+                                }
+                            }
+                        }
+                        tauri::WindowEvent::CloseRequested { .. } => {
+                            if let (Some(wv), Some(state)) = (
+                                app.get_webview_window("main"),
+                                app.try_state::<AppState>(),
+                            ) {
+                                if let Ok(mut ws) = state.main_window_state.lock() {
+                                    crate::service::window_state::capture_main_window_state(
+                                        &wv, &mut ws,
+                                    );
+                                    if let Ok(local) = state.lock_local_db() {
+                                        crate::service::window_state::save_main_window_state(
+                                            &local, &ws,
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                } else if label.starts_with("sticky-") {
+                    if let tauri::WindowEvent::Destroyed = event {
+                        let app = window.app_handle();
+                        let main_visible = app
+                            .get_webview_window("main")
+                            .and_then(|w| w.is_visible().ok())
+                            .unwrap_or(false);
+                        let remaining_sticky = app
+                            .webview_windows()
+                            .keys()
+                            .any(|k| k.starts_with("sticky-") && k != label);
+                        if !main_visible && !remaining_sticky {
+                            app.exit(0);
+                        }
                     }
                 }
             }

@@ -17,6 +17,7 @@
 - Inside Konsta `<Dialog>`, place body content in the default `children` slot and style destructive buttons with solid iOS red (`!bg-[#d70015] dark:!bg-[#ff453a] !text-white`).
 - Use `<input type="text" inputmode="search" enterkeyhint="search" role="searchbox">` for search bars to prevent duplicate WebKitGTK clear buttons.
 - Pair `<BlockTitle class="!mt-5 !mb-2 !px-1">` with `<List strong inset class="!my-0 !mx-0">`.
+- Never hardcode blue accent colors (`#007aff`, `#0a84ff`, `bg-sky-*`); always use `--xm-accent*` / `--xm-heat-*` tokens so all 8 per-account color themes stay consistent.
 - Use semantic high-contrast tokens from `src/app.css` (`.xm-text-primary`, `.xm-text-secondary`, `.xm-text-muted`, `.xm-text-accent`, `.xm-input`). Animate only `transform` and `opacity`.
 
 ## Rust

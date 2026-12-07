@@ -24,3 +24,5 @@ pub mod search;
 pub mod sticky_session;
 pub mod video;
 pub mod window_pin;
+#[cfg(desktop)]
+pub mod window_state;

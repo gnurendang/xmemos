@@ -17,8 +17,10 @@
 						window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
 					var isDark = mode === 'dark' || (mode === 'system' && prefersDark);
 					var root = document.documentElement;
+					var accent = localStorage.getItem('xmemos.accent.active') || 'blue';
 					root.classList.toggle('dark', isDark);
 					root.dataset.glass = glass;
+					root.dataset.accent = accent;
 					root.style.colorScheme = isDark ? 'dark' : 'light';
 				} catch (e) {
 					// Ignore storage access restrictions
@@ -58,7 +60,7 @@
 		</style>
 		%sveltekit.head%
 	</head>
-	<body class="antialiased selection:bg-sky-500/30">
+	<body class="antialiased selection:bg-[var(--xm-accent-soft)]">
 		<div id="xm-boot-shell" aria-hidden="true">
 			<div class="xm-boot-bar"></div>
 			<div class="xm-boot-pill"></div>
