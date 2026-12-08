@@ -52,6 +52,8 @@ All AI coding agents (Gemini, Claude, GPT, DeepSeek, Copilot, Cursor, Windsurf, 
 - **Linux DE Icon & KDE Plasma KWin Keep-on-Top:** Always call `window.set_icon(app.default_window_icon())` on Desktop `"main"` and `"sticky-*"` windows (fixes XFCE gear icon fallback). Keep `--talk-name=org.kde.KWin` in `packaging/flatpak/org.xmemos.app.yaml`, `gdbus`→`qdbus6`→`qdbus` fallback in `window_pin.rs`, and `Alt+F3 (KDE Plasma) / Alt+Space (GNOME)` in i18n hints.
 - **Android Off-UI WebView Startup & Smart Cache:** Keep `setShouldRunUiThreadStartUpTasks(false)` in `XmemosEarlyStartupProvider.kt`, the 2500ms `#xm-boot-shell` failsafe in `src/app.html`, and bounded cache ceilings (`36 MiB` thumbs / `32 MiB` HTTP / `120 MiB` total) in `XmemosStartupOptimizer.kt`.
 
+- **Cross-Target Clippy `-D warnings` Discipline:** Always use `.inspect(|_| ...)` instead of `.map(|v| { side_effect(); v })` (`clippy::manual_inspect`), and always audit `#[cfg(mobile)]`, `#[cfg(target_os = "windows")]`, and `#[cfg(target_os = "macos")]` branches for moved-value borrows (`E0382`) and unused items.
+
 ## 6. Mandatory Pre-Commit Verification
 ```bash
 pnpm version:check && pnpm license:check && pnpm foss:check

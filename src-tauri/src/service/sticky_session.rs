@@ -475,7 +475,7 @@ fn sync_macos_launch_agent(enabled: bool) {
     let app_bundle = exe
         .ancestors()
         .find(|a| a.extension().and_then(|e| e.to_str()) == Some("app"))
-        .map(|p| p.to_path_buf());
+        .map(std::path::Path::to_path_buf);
 
     let program_args_xml = if let Some(bundle) = app_bundle {
         format!(

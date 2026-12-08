@@ -219,7 +219,12 @@ fn summarize_memo_for_widget(content: &str) -> (String, String) {
     let first = lines.first().copied().unwrap_or("Xmemos Memo");
     let title: String = first.chars().take(48).collect();
     let preview: String = lines.join("\n").chars().take(360).collect();
-    (title, if preview.is_empty() { title.clone() } else { preview })
+    let preview_final = if preview.is_empty() {
+        title.clone()
+    } else {
+        preview
+    };
+    (title, preview_final)
 }
 
 fn emit_memo_changed(app: &AppHandle, view: &MemoView) {
@@ -584,12 +589,11 @@ pub fn memo_toggle_reaction(
         }
         Ok(list)
     })
-    .map(|list| {
+    .inspect(|_| {
         let _ = app.emit(
             "xmemos:memo-updated",
             serde_json::json!({ "memoUid": memo_uid }),
         );
-        list
     })
 }
 

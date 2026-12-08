@@ -1,6 +1,6 @@
 # Xmemos
 
-[![Version](https://img.shields.io/badge/Version-1.0.3-0A84FF)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.0.4-0A84FF)](CHANGELOG.md)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 [![FOSS: 100% GMS-Free](https://img.shields.io/badge/GMS--Free-100%25_FOSS-1976D2?logo=fdroid&logoColor=white)](docs/FDROID.md)
 [![Offline-First](https://img.shields.io/badge/Offline--First-100%25_Local-047857)](docs/ARCHITECTURE.md)

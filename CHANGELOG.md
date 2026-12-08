@@ -3,6 +3,13 @@
 All notable changes to **Xmemos** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.4] - 2026-12-08
+
+### Fixed
+- **Rust 1.100 Clippy `-D warnings` Cleanliness (`src-tauri/src/commands/memo.rs`):** Replaced `.map(|list| { ... list })` with `.inspect(|_| { ... })` in `memo_toggle_reaction` (`clippy::manual_inspect`).
+- **Android Mobile Borrow-Checker Fix (`src-tauri/src/commands/memo.rs`):** Fixed a hidden `#[cfg(mobile)]` `E0382` moved-value borrow (`title` moved before `title.clone()`) in `summarize_memo_for_widget` so `android-release.yml` compiles cleanly across all ABIs.
+- **macOS Idiomatic Path Conversion (`src-tauri/src/service/sticky_session.rs`):** Simplified `.map(|p| p.to_path_buf())` to `.map(std::path::Path::to_path_buf)`.
+
 ## [1.0.3] - 2026-12-08
 
 ### Fixed
