@@ -134,9 +134,12 @@ jobs:
           # Generate all Android mipmap launcher & adaptive icons from canonical Liquid Glass icon
           pnpm tauri icon src-tauri/icons/icon.png
           pnpm version:sync
-          # Keep R8 in compatibility mode & preserve Tauri JNI/plugin/widget classes cleanly
-          echo "android.enableR8.fullMode=false" >> src-tauri/gen/android/gradle.properties
-          cat << 'PROGUARD_EOF' >> src-tauri/gen/android/app/proguard-rules.pro
+          # Keep R8 in compatibility mode & preserve Tauri JNI/plugin/widget classes cleanly (idempotent)
+          if ! grep -q "android.enableR8.fullMode=false" src-tauri/gen/android/gradle.properties 2>/dev/null; then
+            echo "android.enableR8.fullMode=false" >> src-tauri/gen/android/gradle.properties
+          fi
+          if ! grep -q "Xmemos & Tauri v2 Android runtime keep rules" src-tauri/gen/android/app/proguard-rules.pro 2>/dev/null; then
+            cat << 'PROGUARD_EOF' >> src-tauri/gen/android/app/proguard-rules.pro
 
           # Xmemos & Tauri v2 Android runtime keep rules
           -keep class app.tauri.** { *; }
@@ -150,9 +153,11 @@ jobs:
           -dontwarn javax.xml.**
           -dontwarn org.w3c.dom.bootstrap.DOMImplementationRegistry
           PROGUARD_EOF
+          fi
           VERSION_CODE="$(node -e "const [maj,min,pat]=process.env.APP_VERSION.split('.').map(Number); console.log(maj*1000000 + min*1000 + pat);")"
           echo "ANDROID_VERSION_CODE=${VERSION_CODE}" >> "$GITHUB_ENV"
-          cat << GRADLE_EOF >> src-tauri/gen/android/app/build.gradle.kts
+          if ! grep -q "Xmemos deterministic reproducible APK packaging" src-tauri/gen/android/app/build.gradle.kts 2>/dev/null; then
+            cat << GRADLE_EOF >> src-tauri/gen/android/app/build.gradle.kts
 
           // Xmemos deterministic reproducible APK packaging & monotonic versionCode rules
           android {
@@ -186,6 +191,7 @@ jobs:
               isReproducibleFileOrder = true
           }
           GRADLE_EOF
+          fi
 
       - name: Resolve or auto-bootstrap persistent Android signing keystore
         env:
@@ -329,7 +335,7 @@ jobs:
               --out "${final_apk}" \
               "${aligned_apk}"
 
-                        apksigner verify --verbose --print-certs "${final_apk}" > "dist-release/Xmemos-v${APP_VERSION}-SIGNING-CERT.txt"
+            apksigner verify --verbose --print-certs "${final_apk}" > "dist-release/Xmemos-v${APP_VERSION}-SIGNING-CERT.txt"
             aapt2 dump badging "${final_apk}" | grep -E "^package:" | tee /dev/stderr | grep -q "name='org.xmemos.app' versionCode='${ANDROID_VERSION_CODE}' versionName='${APP_VERSION}'" 
           }
 

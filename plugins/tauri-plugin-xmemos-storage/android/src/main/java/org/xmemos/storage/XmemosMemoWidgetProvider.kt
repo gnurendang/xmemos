@@ -54,6 +54,16 @@ class XmemosMemoWidgetProvider : AppWidgetProvider() {
         private const val KEY_PENDING_COLOR = "pending_color"
         private const val KEY_PENDING_PINNED = "pending_pinned"
 
+        private const val DEFAULT_COLOR = "yellow"
+        private const val KEY_UID_PREFIX = "uid_"
+        private const val KEY_TITLE_PREFIX = "title_"
+        private const val KEY_PREVIEW_PREFIX = "preview_"
+        private const val KEY_META_PREFIX = "meta_"
+        private const val KEY_BADGE_PREFIX = "badge_"
+        private const val KEY_COLOR_PREFIX = "color_"
+        private const val KEY_PINNED_PREFIX = "pinned_"
+        private const val KEY_MEMO_COLOR_PREFIX = "memo_color_"
+
         const val ACTION_CYCLE_WIDGET_COLOR = "org.xmemos.storage.ACTION_CYCLE_WIDGET_COLOR"
 
         private val COLOR_ORDER = listOf("yellow", "blue", "green", "pink", "purple", "slate")
@@ -119,7 +129,7 @@ class XmemosMemoWidgetProvider : AppWidgetProvider() {
         fun getSavedMemoColor(context: Context, memoUid: String): String? {
             if (memoUid.isBlank()) return null
             val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .getString("memo_color_$memoUid", null)
+                .getString("${KEY_MEMO_COLOR_PREFIX}$memoUid", null)
                 ?: return null
             return normalizeColor(raw)
         }
@@ -145,7 +155,7 @@ class XmemosMemoWidgetProvider : AppWidgetProvider() {
                 .putString(KEY_PENDING_BADGE, badge)
                 .putString(KEY_PENDING_COLOR, safeColor)
                 .putBoolean(KEY_PENDING_PINNED, pinned)
-                .putString("memo_color_$memoUid", safeColor)
+                .putString("${KEY_MEMO_COLOR_PREFIX}$memoUid", safeColor)
                 .commit()
         }
 
@@ -235,7 +245,7 @@ class XmemosMemoWidgetProvider : AppWidgetProvider() {
         ): Int {
             val safeColor = normalizeColor(color)
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            prefs.edit().putString("memo_color_$memoUid", safeColor).apply()
+            prefs.edit().putString("${KEY_MEMO_COLOR_PREFIX}$memoUid", safeColor).apply()
 
             val appWidgetManager = AppWidgetManager.getInstance(context) ?: return 0
             val component = ComponentName(context, XmemosMemoWidgetProvider::class.java)
@@ -245,13 +255,13 @@ class XmemosMemoWidgetProvider : AppWidgetProvider() {
             var updated = 0
             val editor = prefs.edit()
             for (widgetId in widgetIds) {
-                val storedUid = prefs.getString("uid_$widgetId", null)
+                val storedUid = prefs.getString("${KEY_UID_PREFIX}$widgetId", null)
                 if (storedUid == memoUid) {
-                    editor.putString("color_$widgetId", safeColor)
-                    val title = prefs.getString("title_$widgetId", null) ?: "Xmemos"
-                    val preview = prefs.getString("preview_$widgetId", null) ?: "Tap to open memo in Xmemos"
-                    val meta = prefs.getString("meta_$widgetId", null).orEmpty()
-                    val badge = prefs.getString("badge_$widgetId", null) ?: "Xmemos"
+                    editor.putString("${KEY_COLOR_PREFIX}$widgetId", safeColor)
+                    val title = prefs.getString("${KEY_TITLE_PREFIX}$widgetId", null) ?: "Xmemos"
+                    val preview = prefs.getString("${KEY_PREVIEW_PREFIX}$widgetId", null) ?: "Tap to open memo in Xmemos"
+                    val meta = prefs.getString("${KEY_META_PREFIX}$widgetId", null).orEmpty()
+                    val badge = prefs.getString("${KEY_BADGE_PREFIX}$widgetId", null) ?: "Xmemos"
                     val views = buildRemoteViews(
                         context = context,
                         memoUid = storedUid,
@@ -290,7 +300,8 @@ class XmemosMemoWidgetProvider : AppWidgetProvider() {
         ): Int {
             val appWidgetManager = AppWidgetManager.getInstance(context) ?: return 0
             val component = ComponentName(context, XmemosMemoWidgetProvider::class.java)
-            val widgetIds = appWidgetManager.getAppWidgetIds(component)
+            val widgetIds = runCatching { appWidgetManager.getAppWidgetIds(component) }
+                .getOrDefault(IntArray(0))
             if (widgetIds.isEmpty()) return 0
 
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -303,9 +314,27 @@ class XmemosMemoWidgetProvider : AppWidgetProvider() {
             for (widgetId in widgetIds) {
                 val boundUid = prefs.getString("${KEY_UID_PREFIX}$widgetId", null)
                 if (boundUid == memoUid) {
-                    val existingColor = normalizeColor(prefs.getString("${KEY_COLOR_PREFIX}$widgetId", DEFAULT_COLOR))
-                    val safeMeta = if (deleted) "" else (meta ?: prefs.getString("${KEY_META_PREFIX}$widgetId", "") ?: "")
-                    val safeBadge = if (deleted) "Xmemos" else (badge ?: prefs.getString("${KEY_BADGE_PREFIX}$widgetId", "Xmemos") ?: "Xmemos")
+                    val existingColor = normalizeColor(
+                        prefs.getString("${KEY_COLOR_PREFIX}$widgetId", null)
+                            ?: prefs.getString("${KEY_MEMO_COLOR_PREFIX}$memoUid", DEFAULT_COLOR)
+                    )
+                    val safeMeta = if (deleted) {
+                        ""
+                    } else {
+                        meta ?: prefs.getString("${KEY_META_PREFIX}$widgetId", "").orEmpty()
+                    }
+                    val safeBadge = if (deleted) {
+                        "Xmemos"
+                    } else if (!badge.isNullOrBlank()) {
+                        badge.trim()
+                    } else {
+                        val existingBadge = prefs.getString("${KEY_BADGE_PREFIX}$widgetId", "Xmemos")
+                            ?.trim()
+                            ?.ifEmpty { "Xmemos" }
+                            ?: "Xmemos"
+                        val baseBadge = existingBadge.removePrefix("\uD83D\uDCCC").trim().ifEmpty { "Xmemos" }
+                        if (pinned) "\uD83D\uDCCC $baseBadge" else baseBadge
+                    }
 
                     editor.putString("${KEY_TITLE_PREFIX}$widgetId", safeTitle)
                     editor.putString("${KEY_PREVIEW_PREFIX}$widgetId", safePreview)
@@ -313,12 +342,11 @@ class XmemosMemoWidgetProvider : AppWidgetProvider() {
                     editor.putString("${KEY_META_PREFIX}$widgetId", safeMeta)
                     editor.putString("${KEY_BADGE_PREFIX}$widgetId", safeBadge)
 
-                    val views = buildStickyRemoteViews(
+                    val views = buildRemoteViews(
                         context = context,
                         memoUid = memoUid,
                         title = safeTitle,
                         preview = safePreview,
-                        pinned = !deleted && pinned,
                         meta = safeMeta,
                         badge = safeBadge,
                         color = existingColor,
@@ -345,22 +373,22 @@ class XmemosMemoWidgetProvider : AppWidgetProvider() {
             if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
                 runCatching {
                     val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    val uid = prefs.getString("uid_$widgetId", null).orEmpty()
-                    val currentColor = prefs.getString("color_$widgetId", null)
-                        ?: if (uid.isNotBlank()) prefs.getString("memo_color_$uid", null) else null
+                    val uid = prefs.getString("${KEY_UID_PREFIX}$widgetId", null).orEmpty()
+                    val currentColor = prefs.getString("${KEY_COLOR_PREFIX}$widgetId", null)
+                        ?: if (uid.isNotBlank()) prefs.getString("${KEY_MEMO_COLOR_PREFIX}$uid", null) else null
                     val next = nextColor(currentColor ?: "yellow")
 
-                    val editor = prefs.edit().putString("color_$widgetId", next)
+                    val editor = prefs.edit().putString("${KEY_COLOR_PREFIX}$widgetId", next)
                     if (uid.isNotBlank()) {
-                        editor.putString("memo_color_$uid", next)
+                        editor.putString("${KEY_MEMO_COLOR_PREFIX}$uid", next)
                     }
                     editor.commit()
 
-                    val title = prefs.getString("title_$widgetId", null) ?: "Xmemos"
-                    val preview = prefs.getString("preview_$widgetId", null) ?: "Tap to open memo in Xmemos"
-                    val meta = prefs.getString("meta_$widgetId", null).orEmpty()
-                    val badge = prefs.getString("badge_$widgetId", null) ?: "Xmemos"
-                    val pinned = prefs.getBoolean("pinned_$widgetId", false)
+                    val title = prefs.getString("${KEY_TITLE_PREFIX}$widgetId", null) ?: "Xmemos"
+                    val preview = prefs.getString("${KEY_PREVIEW_PREFIX}$widgetId", null) ?: "Tap to open memo in Xmemos"
+                    val meta = prefs.getString("${KEY_META_PREFIX}$widgetId", null).orEmpty()
+                    val badge = prefs.getString("${KEY_BADGE_PREFIX}$widgetId", null) ?: "Xmemos"
+                    val pinned = prefs.getBoolean("${KEY_PINNED_PREFIX}$widgetId", false)
 
                     if (uid.isNotBlank()) {
                         updateWidgetsForMemoColor(context, uid, next)
@@ -409,13 +437,13 @@ class XmemosMemoWidgetProvider : AppWidgetProvider() {
         val pendingPinned = prefs.getBoolean(KEY_PENDING_PINNED, false)
 
         for (widgetId in appWidgetIds) {
-            val uidKey = "uid_$widgetId"
-            val titleKey = "title_$widgetId"
-            val previewKey = "preview_$widgetId"
-            val metaKey = "meta_$widgetId"
-            val badgeKey = "badge_$widgetId"
-            val colorKey = "color_$widgetId"
-            val pinnedKey = "pinned_$widgetId"
+            val uidKey = "${KEY_UID_PREFIX}$widgetId"
+            val titleKey = "${KEY_TITLE_PREFIX}$widgetId"
+            val previewKey = "${KEY_PREVIEW_PREFIX}$widgetId"
+            val metaKey = "${KEY_META_PREFIX}$widgetId"
+            val badgeKey = "${KEY_BADGE_PREFIX}$widgetId"
+            val colorKey = "${KEY_COLOR_PREFIX}$widgetId"
+            val pinnedKey = "${KEY_PINNED_PREFIX}$widgetId"
 
             var uid = prefs.getString(uidKey, null)
             var title = prefs.getString(titleKey, null)
@@ -441,7 +469,7 @@ class XmemosMemoWidgetProvider : AppWidgetProvider() {
                     .putBoolean(pinnedKey, pendingPinned)
                     .commit()
             } else if (color == null && uid != null) {
-                color = prefs.getString("memo_color_$uid", null) ?: "yellow"
+                color = prefs.getString("${KEY_MEMO_COLOR_PREFIX}$uid", null) ?: "yellow"
             }
 
             val views = buildRemoteViews(
@@ -462,13 +490,13 @@ class XmemosMemoWidgetProvider : AppWidgetProvider() {
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         val editor = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
         for (widgetId in appWidgetIds) {
-            editor.remove("uid_$widgetId")
-            editor.remove("title_$widgetId")
-            editor.remove("preview_$widgetId")
-            editor.remove("meta_$widgetId")
-            editor.remove("badge_$widgetId")
-            editor.remove("color_$widgetId")
-            editor.remove("pinned_$widgetId")
+            editor.remove("${KEY_UID_PREFIX}$widgetId")
+            editor.remove("${KEY_TITLE_PREFIX}$widgetId")
+            editor.remove("${KEY_PREVIEW_PREFIX}$widgetId")
+            editor.remove("${KEY_META_PREFIX}$widgetId")
+            editor.remove("${KEY_BADGE_PREFIX}$widgetId")
+            editor.remove("${KEY_COLOR_PREFIX}$widgetId")
+            editor.remove("${KEY_PINNED_PREFIX}$widgetId")
         }
         editor.apply()
     }

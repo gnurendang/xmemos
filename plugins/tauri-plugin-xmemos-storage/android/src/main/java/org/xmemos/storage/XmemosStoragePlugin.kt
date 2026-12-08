@@ -563,6 +563,19 @@ class XmemosStoragePlugin(private val activity: Activity) : Plugin(activity) {
                 badge = args.badge,
                 deleted = args.deleted
             )
+            if (!args.deleted) {
+                val savedColor = XmemosMemoWidgetProvider.getSavedMemoColor(activity, uid) ?: "yellow"
+                runCatching {
+                    updateShortcutIconColor(
+                        context = activity,
+                        memoUid = uid,
+                        title = args.title,
+                        preview = args.preview,
+                        pinned = args.pinned,
+                        color = savedColor
+                    )
+                }
+            }
             val ret = JSObject()
             ret.put("updatedWidgets", updated)
             invoke.resolve(ret)

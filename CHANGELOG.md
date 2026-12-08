@@ -3,6 +3,14 @@
 All notable changes to **Xmemos** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.5] - 2026-12-08
+
+### Fixed
+- **Android Kotlin Release Build (`:tauri-plugin-xmemos-storage:compileReleaseKotlin`)**: Fixed 11 `Unresolved reference` compiler errors in `XmemosMemoWidgetProvider.kt` (`updateWidgetsForMemoContent`) by declaring canonical `SharedPreferences` key constants (`KEY_*_PREFIX`, `DEFAULT_COLOR`) in `companion object`, unifying all key usages, guarding `getAppWidgetIds()` with `runCatching`, reflecting `pinned` status in the widget badge, and calling the real `buildRemoteViews()` method.
+- **Android Live Widget & Shortcut Parity**: Extended `@Command fun syncMemoWidget` in `XmemosStoragePlugin.kt` to also refresh pinned/dynamic Home-Screen shortcuts when memos are edited or pinned.
+- **GitHub Actions Android Workflow Hardening**: Made Gradle/ProGuard patching in `.github/workflows/android-release.yml` idempotent with `grep -q` guards and cleaned up script indentation.
+- **AI Agent Guardrails**: Added Android Kotlin symbol verification rules and unified cache ceiling documentation in `AGENTS.md`.
+
 ## [1.0.4] - 2026-12-08
 
 ### Fixed
