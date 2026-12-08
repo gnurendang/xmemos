@@ -133,7 +133,7 @@ export const es: Record<TranslationKey, string> = {
 	'sticky.pinTopShort': 'Fijo',
 	'sticky.alwaysOnTopOn': 'Siempre visible activado',
 	'sticky.alwaysOnTopOff': 'Siempre visible desactivado',
-	'sticky.alwaysOnTopWaylandHint': 'Tu compositor Wayland gestiona Mantener encima desde el menú de ventana (Alt+Espacio)',
+	'sticky.alwaysOnTopWaylandHint': 'Tu compositor Wayland gestiona Mantener encima desde el menú de ventana (Alt+F3 en KDE Plasma / Alt+Espacio en GNOME)',
 	'sticky.openInApp': 'Abrir en Xmemos',
 	'common.saved': 'Guardado',
 	'memo.detailTitle': 'Detalle de nota',

@@ -188,3 +188,25 @@ pub struct CompressVideoResponse {
     pub original_bytes: u64,
     pub output_bytes: u64,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncMemoWidgetRequest {
+    pub memo_uid: String,
+    pub title: String,
+    pub preview: String,
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default)]
+    pub meta: Option<String>,
+    #[serde(default)]
+    pub badge: Option<String>,
+    #[serde(default)]
+    pub deleted: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncMemoWidgetResponse {
+    pub updated_widgets: u32,
+}

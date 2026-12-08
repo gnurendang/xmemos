@@ -101,6 +101,17 @@ class CreateMemoShortcutArgs {
 }
 
 @InvokeArg
+class SyncMemoWidgetArgs {
+    var memoUid: String = ""
+    var title: String = ""
+    var preview: String = ""
+    var pinned: Boolean = false
+    var meta: String? = null
+    var badge: String? = null
+    var deleted: Boolean = false
+}
+
+@InvokeArg
 class UpdateMemoShortcutColorArgs {
     var memoUid: String = ""
     var color: String = "yellow"
@@ -528,6 +539,37 @@ class XmemosStoragePlugin(private val activity: Activity) : Plugin(activity) {
             }
         } catch (e: Exception) {
             invoke.reject("Failed to create Android memo shortcut: ${e.message}")
+        }
+    }
+
+    @Command
+    fun syncMemoWidget(invoke: Invoke) {
+        try {
+            val args = invoke.parseArgs(SyncMemoWidgetArgs::class.java)
+            val uid = args.memoUid.trim()
+            if (!MEMO_UID_REGEX.matches(uid)) {
+                val ret = JSObject()
+                ret.put("updatedWidgets", 0)
+                invoke.resolve(ret)
+                return
+            }
+            val updated = XmemosMemoWidgetProvider.updateWidgetsForMemoContent(
+                context = activity,
+                memoUid = uid,
+                title = args.title,
+                preview = args.preview,
+                pinned = args.pinned,
+                meta = args.meta,
+                badge = args.badge,
+                deleted = args.deleted
+            )
+            val ret = JSObject()
+            ret.put("updatedWidgets", updated)
+            invoke.resolve(ret)
+        } catch (e: Exception) {
+            val ret = JSObject()
+            ret.put("updatedWidgets", 0)
+            invoke.resolve(ret)
         }
     }
 

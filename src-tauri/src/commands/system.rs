@@ -408,9 +408,12 @@ pub async fn system_open_sticky_memo_window(
             builder = builder.center();
         }
 
-        builder
+        let sticky_win = builder
             .build()
             .map_err(|e| AppError::Internal(format!("Failed to open sticky memo window: {e}")))?;
+        if let Some(icon) = app.default_window_icon().cloned() {
+            let _ = sticky_win.set_icon(icon);
+        }
 
         let _ = sticky_session::upsert_sticky_session(
             &state,
@@ -524,6 +527,9 @@ pub async fn system_focus_main_route(
         .map_err(|e| AppError::Internal(format!("Failed to reopen main window: {e}")))?;
         if let Ok(saved_win) = state.main_window_state.lock() {
             crate::service::window_state::restore_main_window_state(&win, &saved_win);
+        }
+        if let Some(icon) = app.default_window_icon().cloned() {
+            let _ = win.set_icon(icon);
         }
         let _ = win.show();
         let _ = win.set_focus();

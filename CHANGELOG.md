@@ -3,6 +3,19 @@
 All notable changes to **Xmemos** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.3] - 2026-12-08
+
+### Fixed
+- **Event-Driven Hot Sync for Desktop Sticky Notes & Android Home Screen Widgets:** Editing, toggling tasks, reacting, commenting, or deleting a memo now emits `xmemos:memo-updated` / `xmemos:memo-deleted` across all windows (`main` & `sticky-*`) and triggers instant native Android widget updates (`sync_memo_widget` → `AppWidgetManager.updateAppWidget`) without removing or reopening widgets/sticky notes.
+- **High-Contrast Button & Segmented Theme Colors:** Separated Dark Mode filled button `--k-color-primary` from luminous `--xm-accent` text tokens across all 8 accent palettes (including Graphite, Purple, Emerald, Teal, Orange, Rose, Indigo, Blue) so `Create User`, `Reply`, `Save Memo`, and segmented controls consistently achieve WCAG AA/AAA readability.
+- **KDE Plasma 6 Wayland Keep-on-Top & Shortcut Hint:** Added `gdbus` → `qdbus6`/`qdbus` fallback, active-window matching, `workspace.raiseWindow`, and Flatpak `--talk-name=org.kde.KWin`; corrected the Wayland fallback hint from `Alt+Space` (KRunner on KDE) to `Alt+F3 (KDE Plasma) / Alt+Space (GNOME)`.
+- **XFCE & Linux X11 App Icon:** Explicitly embedded `_NET_WM_ICON` via `window.set_icon(app.default_window_icon())` on `"main"` and `"sticky-*"` windows plus hicolor icon files in `.deb` packaging so XFCE (`xfwm4`) never falls back to the generic Settings gear icon.
+- **Desktop Toast Positioning:** Anchored Desktop (`md+`) toasts cleanly to bottom-right (`z-[95]`) while preserving Mobile (`< md`) centered positioning above `BottomTabbar`.
+
+### Added & Improved
+- **Confirm / Retype Password in Add Local Account:** Added password confirmation input with live mismatch validation in **Settings → Users** (`en`/`id`/`es`).
+- **Faster Android Startup, Zero Blank Screen & Smart Cache:** Enabled `WebViewStartUpConfig.Builder.setShouldRunUiThreadStartUpTasks(false)` in `XmemosEarlyStartupProvider.kt`, added a 2500ms `#xm-boot-shell` safety failsafe, tightened Android cache ceilings (`36 MiB` thumbs / `32 MiB` HTTP / `120 MiB` total / `4h` temp TTL), and expanded `tabCacheState` with 5-minute TTL + `/archived` & `/inbox` SWR caching.
+
 ## [1.0.2] - 2026-12-08
 
 ### Security

@@ -23,7 +23,9 @@ use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 #[cfg(desktop)]
 use tauri::Manager;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Emitter, State};
+#[cfg(mobile)]
+use tauri_plugin_xmemos_storage::{SyncMemoWidgetRequest, XmemosStorageExt};
 
 use crate::error::{AppError, AppResult};
 use crate::service::auth::require_authenticated_user;
@@ -206,8 +208,78 @@ fn cascade_comment_visibility(
     Ok(())
 }
 
+
+#[cfg(mobile)]
+fn summarize_memo_for_widget(content: &str) -> (String, String) {
+    let lines: Vec<&str> = content
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    let first = lines.first().copied().unwrap_or("Xmemos Memo");
+    let title: String = first.chars().take(48).collect();
+    let preview: String = lines.join("\n").chars().take(360).collect();
+    (title, if preview.is_empty() { title.clone() } else { preview })
+}
+
+fn emit_memo_changed(app: &AppHandle, view: &MemoView) {
+    let _ = app.emit(
+        "xmemos:memo-updated",
+        serde_json::json!({
+            "memoUid": view.memo.uid,
+            "memoId": view.memo.id,
+        }),
+    );
+    #[cfg(mobile)]
+    {
+        let (title, preview) = summarize_memo_for_widget(&view.memo.content);
+        let tags_meta = if view.memo.payload.tags.is_empty() {
+            None
+        } else {
+            Some(
+                view.memo
+                    .payload
+                    .tags
+                    .iter()
+                    .take(3)
+                    .map(|t| format!("#{t}"))
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            )
+        };
+        let _ = app.xmemos_storage().sync_memo_widget(SyncMemoWidgetRequest {
+            memo_uid: view.memo.uid.clone(),
+            title,
+            preview,
+            pinned: view.memo.pinned,
+            meta: tags_meta,
+            badge: None,
+            deleted: view.memo.row_status != "NORMAL",
+        });
+    }
+}
+
+fn emit_memo_deleted(app: &AppHandle, memo_uid: &str) {
+    let _ = app.emit(
+        "xmemos:memo-deleted",
+        serde_json::json!({ "memoUid": memo_uid }),
+    );
+    #[cfg(mobile)]
+    {
+        let _ = app.xmemos_storage().sync_memo_widget(SyncMemoWidgetRequest {
+            memo_uid: memo_uid.to_string(),
+            title: "Memo deleted".to_string(),
+            preview: "This memo was deleted in Xmemos.".to_string(),
+            pinned: false,
+            meta: None,
+            badge: None,
+            deleted: true,
+        });
+    }
+}
+
 #[tauri::command]
-pub fn memo_create(state: State<'_, AppState>, payload: CreateMemoPayload) -> AppResult<MemoView> {
+pub fn memo_create(app: AppHandle, state: State<'_, AppState>, payload: CreateMemoPayload) -> AppResult<MemoView> {
     let current = require_authenticated_user(&state)?;
     validate_visibility(&payload.visibility)?;
     if payload.content.trim().is_empty() && payload.resource_ids.as_ref().is_none_or(|r| r.is_empty())
@@ -272,6 +344,14 @@ pub fn memo_create(state: State<'_, AppState>, payload: CreateMemoPayload) -> Ap
     })?;
 
     search::upsert_memo_fts(&state, &created.memo)?;
+    if let Some(parent_id) = payload.parent_memo_id {
+        if let Ok(Some(parent)) = state.with_memos_db(|conn| memo::get_memo_by_id(conn, parent_id)) {
+            let _ = app.emit(
+                "xmemos:memo-updated",
+                serde_json::json!({ "memoUid": parent.uid, "memoId": parent.id }),
+            );
+        }
+    }
     Ok(created)
 }
 
@@ -353,7 +433,7 @@ pub fn memo_list_comments(state: State<'_, AppState>, memo_id: i64) -> AppResult
 }
 
 #[tauri::command]
-pub fn memo_update(state: State<'_, AppState>, payload: UpdateMemoPayload) -> AppResult<MemoView> {
+pub fn memo_update(app: AppHandle, state: State<'_, AppState>, payload: UpdateMemoPayload) -> AppResult<MemoView> {
     let current = require_authenticated_user(&state)?;
     if let Some(ref vis) = payload.visibility {
         validate_visibility(vis)?;
@@ -409,11 +489,13 @@ pub fn memo_update(state: State<'_, AppState>, payload: UpdateMemoPayload) -> Ap
     })?;
 
     search::upsert_memo_fts(&state, &updated.memo)?;
+    emit_memo_changed(&app, &updated);
     Ok(updated)
 }
 
 #[tauri::command]
 pub fn memo_toggle_task(
+    app: AppHandle,
     state: State<'_, AppState>,
     memo_id: i64,
     task_index: usize,
@@ -445,6 +527,7 @@ pub fn memo_toggle_task(
     })?;
 
     search::upsert_memo_fts(&state, &updated.memo)?;
+    emit_memo_changed(&app, &updated);
     Ok(updated)
 }
 
@@ -465,17 +548,17 @@ pub fn memo_delete(app: AppHandle, state: State<'_, AppState>, memo_id: i64) -> 
     })?;
     search::delete_memo_fts(&state, memo_id)?;
     let _ = sticky_session::remove_sticky_session(&state, &deleted_uid);
+    emit_memo_deleted(&app, &deleted_uid);
     #[cfg(desktop)]
     if let Some(win) = app.get_webview_window(&format!("sticky-{deleted_uid}")) {
         let _ = win.close();
     }
-    #[cfg(not(desktop))]
-    let _ = app;
     Ok(())
 }
 
 #[tauri::command]
 pub fn memo_toggle_reaction(
+    app: AppHandle,
     state: State<'_, AppState>,
     memo_uid: String,
     reaction_type: String,
@@ -500,6 +583,13 @@ pub fn memo_toggle_reaction(
             inbox::create_inbox(conn, current.id, target.creator_id, &msg)?;
         }
         Ok(list)
+    })
+    .map(|list| {
+        let _ = app.emit(
+            "xmemos:memo-updated",
+            serde_json::json!({ "memoUid": memo_uid }),
+        );
+        list
     })
 }
 

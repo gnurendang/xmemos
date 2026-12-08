@@ -32,19 +32,19 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Native Kotlin first-frame startup optimizer and smart cache manager for Android:
- * 1. Matches the native Activity window & WebView background to Light/Dark mode before first paint
- *    (eliminating white/black cold-start flashes).
+ * Native Kotlin first-frame startup optimizer and smart bounded cache manager for Android:
+ * 1. Matches native Activity window & WebView background to Light/Dark mode before first paint.
  * 2. Tunes Android WebView caching & GPU pre-rasterization (`LOAD_DEFAULT`, `offscreenPreRaster`)
- *    for instant warm/cold reopen.
- * 3. Uses a zero-sleep `ScheduledExecutorService` after first-frame commit (2000ms delay) to run
- *    smart bounded cache pruning (6h TTL on `video_opt`/`export_tmp`, 48 MiB LRU cap on `thumbs`,
- *    and a 160 MiB safety ceiling across `cacheDir` HTTP/code caches so storage never bloats).
+ *    for instant warm/cold reopen without blank-screen flashes.
+ * 3. Runs smart bounded cache pruning 2s post-load on a `MIN_PRIORITY` daemon thread:
+ *    4h temp TTL (`video_opt`/`export_tmp`), 36 MiB LRU cap on `thumbs`, 32 MiB LRU cap on
+ *    WebView HTTP Cache, and a strict 120 MiB total `cacheDir` ceiling (zero cache bloat).
  */
 internal object XmemosStartupOptimizer {
-    private const val MAX_THUMBS_CACHE_BYTES = 48L * 1024L * 1024L
-    private const val MAX_TOTAL_CACHE_BYTES = 160L * 1024L * 1024L
-    private const val STALE_TEMP_AGE_MS = 6L * 60L * 60L * 1000L
+    private const val MAX_THUMBS_CACHE_BYTES = 36L * 1024L * 1024L
+    private const val MAX_WEBVIEW_HTTP_CACHE_BYTES = 32L * 1024L * 1024L
+    private const val MAX_TOTAL_CACHE_BYTES = 120L * 1024L * 1024L
+    private const val STALE_TEMP_AGE_MS = 4L * 60L * 60L * 1000L
     private val maintenanceScheduled = AtomicBoolean(false)
 
     fun applyOnLoad(activity: Activity, webView: WebView) {
@@ -107,14 +107,13 @@ internal object XmemosStartupOptimizer {
     private fun enforceTotalCacheCeiling(cacheDir: File, maxBytes: Long) {
         val total = dirSize(cacheDir)
         if (total <= maxBytes) return
-        // Trim oldest WebView HTTP cache files first when total app cache exceeds 160 MiB
         val webViewHttpCache = File(cacheDir, "WebView/Default/HTTP Cache")
         if (webViewHttpCache.exists()) {
-            pruneLruDir(webViewHttpCache, 40L * 1024L * 1024L)
+            pruneLruDir(webViewHttpCache, MAX_WEBVIEW_HTTP_CACHE_BYTES)
         }
         val remaining = dirSize(cacheDir)
         if (remaining > maxBytes) {
-            pruneLruDir(File(cacheDir, "thumbs"), 24L * 1024L * 1024L)
+            pruneLruDir(File(cacheDir, "thumbs"), 20L * 1024L * 1024L)
         }
     }
 

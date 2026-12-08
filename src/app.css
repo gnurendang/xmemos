@@ -97,11 +97,11 @@
 .dark {
 	color-scheme: dark;
 
-	/* Konsta UI iOS primary tuned for >= 5.2:1 contrast on dark surfaces */
-	--k-color-primary: #3b9eff;
-	--k-color-ios-primary: #3b9eff;
-	--k-color-ios-primary-tint: #66b3ff;
-	--k-color-ios-primary-shade: #0a84ff;
+	/* Konsta UI iOS filled primary tuned for >= 4.5:1 contrast with white button text */
+	--k-color-primary: #0066cc;
+	--k-color-ios-primary: #0066cc;
+	--k-color-ios-primary-tint: #0a84ff;
+	--k-color-ios-primary-shade: #004fa3;
 
 	/* Semantic foreground tokens (WCAG AAA primary, AA+ secondary/muted) */
 	--xm-text-primary: #f8fafc;
@@ -186,10 +186,10 @@
 		#f2f2f7;
 }
 .dark[data-accent='indigo'] {
-	--k-color-primary: #818cf8;
-	--k-color-ios-primary: #818cf8;
-	--k-color-ios-primary-tint: #a5b4fc;
-	--k-color-ios-primary-shade: #6366f1;
+	--k-color-primary: #4f46e5;
+	--k-color-ios-primary: #4f46e5;
+	--k-color-ios-primary-tint: #6366f1;
+	--k-color-ios-primary-shade: #4338ca;
 	--xm-accent: #818cf8;
 	--xm-accent-btn: #6366f1;
 	--xm-accent-btn-hover: #4f46e5;
@@ -231,10 +231,10 @@
 		#f2f2f7;
 }
 .dark[data-accent='purple'] {
-	--k-color-primary: #c084fc;
-	--k-color-ios-primary: #c084fc;
-	--k-color-ios-primary-tint: #d8b4fe;
-	--k-color-ios-primary-shade: #a855f7;
+	--k-color-primary: #7c3aed;
+	--k-color-ios-primary: #7c3aed;
+	--k-color-ios-primary-tint: #9333ea;
+	--k-color-ios-primary-shade: #6d28d9;
 	--xm-accent: #c084fc;
 	--xm-accent-btn: #9333ea;
 	--xm-accent-btn-hover: #7e22ce;
@@ -276,10 +276,10 @@
 		#f2f2f7;
 }
 .dark[data-accent='rose'] {
-	--k-color-primary: #fb7185;
-	--k-color-ios-primary: #fb7185;
-	--k-color-ios-primary-tint: #fda4af;
-	--k-color-ios-primary-shade: #f43f5e;
+	--k-color-primary: #e11d48;
+	--k-color-ios-primary: #e11d48;
+	--k-color-ios-primary-tint: #f43f5e;
+	--k-color-ios-primary-shade: #be123c;
 	--xm-accent: #fb7185;
 	--xm-accent-btn: #e11d48;
 	--xm-accent-btn-hover: #be123c;
@@ -321,10 +321,10 @@
 		#f2f2f7;
 }
 .dark[data-accent='orange'] {
-	--k-color-primary: #fb923c;
-	--k-color-ios-primary: #fb923c;
-	--k-color-ios-primary-tint: #fdba74;
-	--k-color-ios-primary-shade: #f97316;
+	--k-color-primary: #c2410c;
+	--k-color-ios-primary: #c2410c;
+	--k-color-ios-primary-tint: #ea580c;
+	--k-color-ios-primary-shade: #9a3412;
 	--xm-accent: #fb923c;
 	--xm-accent-btn: #ea580c;
 	--xm-accent-btn-hover: #c2410c;
@@ -366,10 +366,10 @@
 		#f2f2f7;
 }
 .dark[data-accent='emerald'] {
-	--k-color-primary: #34d399;
-	--k-color-ios-primary: #34d399;
-	--k-color-ios-primary-tint: #6ee7b7;
-	--k-color-ios-primary-shade: #10b981;
+	--k-color-primary: #047857;
+	--k-color-ios-primary: #047857;
+	--k-color-ios-primary-tint: #059669;
+	--k-color-ios-primary-shade: #065f46;
 	--xm-accent: #34d399;
 	--xm-accent-btn: #059669;
 	--xm-accent-btn-hover: #047857;
@@ -411,10 +411,10 @@
 		#f2f2f7;
 }
 .dark[data-accent='teal'] {
-	--k-color-primary: #2dd4bf;
-	--k-color-ios-primary: #2dd4bf;
-	--k-color-ios-primary-tint: #5eead4;
-	--k-color-ios-primary-shade: #14b8a6;
+	--k-color-primary: #0f766e;
+	--k-color-ios-primary: #0f766e;
+	--k-color-ios-primary-tint: #0d9488;
+	--k-color-ios-primary-shade: #115e59;
 	--xm-accent: #2dd4bf;
 	--xm-accent-btn: #0d9488;
 	--xm-accent-btn-hover: #0f766e;
@@ -455,10 +455,10 @@
 		#f2f2f7;
 }
 .dark[data-accent='graphite'] {
-	--k-color-primary: #cbd5e1;
-	--k-color-ios-primary: #cbd5e1;
-	--k-color-ios-primary-tint: #e2e8f0;
-	--k-color-ios-primary-shade: #94a3b8;
+	--k-color-primary: #475569;
+	--k-color-ios-primary: #475569;
+	--k-color-ios-primary-tint: #64748b;
+	--k-color-ios-primary-shade: #334155;
 	--xm-accent: #cbd5e1;
 	--xm-accent-btn: #475569;
 	--xm-accent-btn-hover: #334155;
@@ -1863,4 +1863,13 @@ input[type='search']::-webkit-search-results-decoration {
 .xm-masonry-compact article video {
 	max-height: 168px;
 	object-fit: cover;
+}
+
+/* High-contrast WCAG AA/AAA button & segmented control guard across all 8 accent themes */
+.dark .k-segmented-strong-button-active {
+	color: #0f172a !important;
+	font-weight: 600;
+}
+.k-button-fill {
+	color: #ffffff !important;
 }

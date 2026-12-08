@@ -300,7 +300,10 @@ fn spawn_sticky_window_from_record(
         builder = builder.center();
     }
 
-    if builder.build().is_ok() {
+    if let Ok(win) = builder.build() {
+        if let Some(icon) = handle.default_window_icon().cloned() {
+            let _ = win.set_icon(icon);
+        }
         let failsafe_sticky = handle.clone();
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(700));
@@ -375,6 +378,9 @@ pub fn run() {
             #[cfg(desktop)]
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.set_decorations(false);
+                if let Some(icon) = app.default_window_icon().cloned() {
+                    let _ = window.set_icon(icon);
+                }
                 if let Ok(saved_win) = app_state.main_window_state.lock() {
                     crate::service::window_state::restore_main_window_state(&window, &saved_win);
                 }

@@ -17,6 +17,7 @@ finish-args:
   - --share=network
   - --socket=pulseaudio
   - --filesystem=xdg-desktop:create
+  - --talk-name=org.kde.KWin
 modules:
   - name: xmemos
     buildsystem: simple

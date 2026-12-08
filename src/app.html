@@ -25,6 +25,11 @@
 				} catch (e) {
 					// Ignore storage access restrictions
 				}
+				// Failsafe: never allow #xm-boot-shell to trap Android on a blank screen
+				setTimeout(function () {
+					var el = document.getElementById('xm-boot-shell');
+					if (el && el.parentNode) el.parentNode.removeChild(el);
+				}, 2500);
 			})();
 		</script>
 		<style>

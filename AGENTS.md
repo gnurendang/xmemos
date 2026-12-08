@@ -47,6 +47,11 @@ All AI coding agents (Gemini, Claude, GPT, DeepSeek, Copilot, Cursor, Windsurf, 
 - **Automated CodeQL v4 Security Audit:** Keep `.github/workflows/codeql.yml` on `github/codeql-action/*@v4` (never downgrade to deprecated v3), weekly `schedule` + `workflow_dispatch`, `actions` / `javascript-typescript` / `rust` (`build-mode: none`), `persist-credentials: false`, and least-privilege `permissions`.
 - **Media Protocol, Auth Rate-Limit & XSS Hardening:** NEVER revert `xmemos-media` to `Access-Control-Allow-Origin: *` or drop `nosniff`/`sandbox` CSP headers; NEVER remove `AuthRateLimiter` from `auth_sign_in`, `auth_verify_pin`, or `auth_switch_account`; NEVER remove `create_new(true)` + `0o600` on KWin `/tmp` scripts, the 4 MiB `manifest.json` cap, or `FORBID_TAGS`/`ALLOWED_URI_REGEXP` in `markdown.ts`.
 
+- **Event-Driven Sticky & Android Widget Hot-Sync:** Keep `emit_memo_changed` / `emit_memo_deleted` in `commands/memo.rs` emitting `xmemos:memo-updated` / `xmemos:memo-deleted` and invoking `sync_memo_widget` on `#[cfg(mobile)]` so Desktop Sticky Notes and Android Home Screen Widgets update live without reopening; never clobber `draftContent` while `editing === true`.
+- **Dark-Mode Button Contrast Separation:** NEVER set Dark Mode `--k-color-primary` to light pastels (`#cbd5e1`, `#c084fc`, `#34d399`, etc.) because Konsta `<Button>` renders `#ffffff` text on `--k-color-primary`. Always keep `--k-color-primary` saturated (>= 4.5:1 vs white) and `--xm-accent` luminous (>= 5:1 vs black).
+- **Linux DE Icon & KDE Plasma KWin Keep-on-Top:** Always call `window.set_icon(app.default_window_icon())` on Desktop `"main"` and `"sticky-*"` windows (fixes XFCE gear icon fallback). Keep `--talk-name=org.kde.KWin` in `packaging/flatpak/org.xmemos.app.yaml`, `gdbus`→`qdbus6`→`qdbus` fallback in `window_pin.rs`, and `Alt+F3 (KDE Plasma) / Alt+Space (GNOME)` in i18n hints.
+- **Android Off-UI WebView Startup & Smart Cache:** Keep `setShouldRunUiThreadStartUpTasks(false)` in `XmemosEarlyStartupProvider.kt`, the 2500ms `#xm-boot-shell` failsafe in `src/app.html`, and bounded cache ceilings (`36 MiB` thumbs / `32 MiB` HTTP / `120 MiB` total) in `XmemosStartupOptimizer.kt`.
+
 ## 6. Mandatory Pre-Commit Verification
 ```bash
 pnpm version:check && pnpm license:check && pnpm foss:check

@@ -23,6 +23,7 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { isTauri } from '@tauri-apps/api/core';
+	import { listen } from '@tauri-apps/api/event';
 	import { getCurrentWindow } from '@tauri-apps/api/window';
 	import {
 		Check,
@@ -353,6 +354,7 @@
 		let disposed = false;
 		let unlistenMoved: (() => void) | null = null;
 		let unlistenResized: (() => void) | null = null;
+		let unlistenMemoUpdated: (() => void) | null = null;
 		let geometryTimer: ReturnType<typeof setTimeout> | null = null;
 
 		const scheduleGeometrySave = () => {
@@ -404,6 +406,25 @@
 					return;
 				}
 				unlistenResized = uResized;
+
+				const uMemoUpd = await listen<{ memoUid?: string }>('xmemos:memo-updated', (ev) => {
+					if (disposed || ev.payload?.memoUid !== uid) return;
+					void memoApi
+						.getByUid(uid)
+						.then((fresh) => {
+							if (disposed) return;
+							view = fresh;
+							if (!editing) {
+								draftContent = fresh.memo.content;
+							}
+						})
+						.catch(() => {});
+				});
+				if (disposed) {
+					uMemoUpd();
+					return;
+				}
+				unlistenMemoUpdated = uMemoUpd;
 			} catch {
 				// Ignore listener setup failures
 			}
@@ -414,6 +435,7 @@
 			if (geometryTimer) clearTimeout(geometryTimer);
 			unlistenMoved?.();
 			unlistenResized?.();
+			unlistenMemoUpdated?.();
 		};
 	});
 </script>

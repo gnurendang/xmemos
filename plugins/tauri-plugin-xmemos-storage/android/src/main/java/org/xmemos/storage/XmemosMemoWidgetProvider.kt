@@ -272,6 +272,68 @@ class XmemosMemoWidgetProvider : AppWidgetProvider() {
             }
             return updated
         }
+
+        /**
+         * Event-driven live sync: immediately updates content, title, pin badge, and metadata
+         * for every Home Screen sticky widget bound to [memoUid] whenever the memo is edited,
+         * toggled, or deleted inside Xmemos.
+         */
+        fun updateWidgetsForMemoContent(
+            context: Context,
+            memoUid: String,
+            title: String,
+            preview: String,
+            pinned: Boolean,
+            meta: String?,
+            badge: String?,
+            deleted: Boolean
+        ): Int {
+            val appWidgetManager = AppWidgetManager.getInstance(context) ?: return 0
+            val component = ComponentName(context, XmemosMemoWidgetProvider::class.java)
+            val widgetIds = appWidgetManager.getAppWidgetIds(component)
+            if (widgetIds.isEmpty()) return 0
+
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val editor = prefs.edit()
+            var updated = 0
+
+            val safeTitle = if (deleted) "Memo deleted" else title.ifBlank { "Xmemos Memo" }
+            val safePreview = if (deleted) "This memo was deleted in Xmemos." else preview.ifBlank { safeTitle }
+
+            for (widgetId in widgetIds) {
+                val boundUid = prefs.getString("${KEY_UID_PREFIX}$widgetId", null)
+                if (boundUid == memoUid) {
+                    val existingColor = normalizeColor(prefs.getString("${KEY_COLOR_PREFIX}$widgetId", DEFAULT_COLOR))
+                    val safeMeta = if (deleted) "" else (meta ?: prefs.getString("${KEY_META_PREFIX}$widgetId", "") ?: "")
+                    val safeBadge = if (deleted) "Xmemos" else (badge ?: prefs.getString("${KEY_BADGE_PREFIX}$widgetId", "Xmemos") ?: "Xmemos")
+
+                    editor.putString("${KEY_TITLE_PREFIX}$widgetId", safeTitle)
+                    editor.putString("${KEY_PREVIEW_PREFIX}$widgetId", safePreview)
+                    editor.putBoolean("${KEY_PINNED_PREFIX}$widgetId", !deleted && pinned)
+                    editor.putString("${KEY_META_PREFIX}$widgetId", safeMeta)
+                    editor.putString("${KEY_BADGE_PREFIX}$widgetId", safeBadge)
+
+                    val views = buildStickyRemoteViews(
+                        context = context,
+                        memoUid = memoUid,
+                        title = safeTitle,
+                        preview = safePreview,
+                        pinned = !deleted && pinned,
+                        meta = safeMeta,
+                        badge = safeBadge,
+                        color = existingColor,
+                        requestCode = widgetId,
+                        appWidgetId = widgetId
+                    )
+                    appWidgetManager.updateAppWidget(widgetId, views)
+                    updated += 1
+                }
+            }
+            if (updated > 0) {
+                editor.commit()
+            }
+            return updated
+        }
     }
 
     override fun onReceive(context: Context, intent: Intent) {

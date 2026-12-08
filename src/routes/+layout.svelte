@@ -24,6 +24,7 @@
 	import type { Snippet } from 'svelte';
 	import { onMount } from 'svelte';
 	import { invoke, isTauri } from '@tauri-apps/api/core';
+	import { listen } from '@tauri-apps/api/event';
 	import { getCurrentWindow } from '@tauri-apps/api/window';
 	import { goto, onNavigate, preloadCode } from '$app/navigation';
 	import { page } from '$app/state';
@@ -33,9 +34,11 @@
 	import { isDesktopTauri } from '#lib/utils/platform.ts';
 	import { initKeyboardViewportSync } from '#lib/utils/keyboard.svelte.ts';
 	import { resolveNavigationDirection, type NavSlideDirection } from '#lib/utils/route-transition.ts';
+	import { memoApi } from '#lib/api/memo.ts';
 	import { systemApi } from '#lib/api/system.ts';
 	import { authState } from '#lib/state/auth.svelte.ts';
 	import { memosState } from '#lib/state/memos.svelte.ts';
+	import { tabCacheState } from '#lib/state/tab-cache.svelte.ts';
 	import { confirmDeleteState } from '#lib/state/confirm-delete.svelte.ts';
 	import { desktopLayoutState } from '#lib/state/desktop-layout.svelte.ts';
 	import { i18n } from '#lib/i18n/index.svelte.ts';
@@ -152,6 +155,8 @@
 		let disposed = false;
 		let unlistenShortcut: (() => void) | null = null;
 		let unlistenMainOpen: (() => void) | null = null;
+		let unlistenMemoUpdated: (() => void) | null = null;
+		let unlistenMemoDeleted: (() => void) | null = null;
 		const handleVisibilityResume = () => {
 			if (document.visibilityState === 'visible') {
 				void openPendingShortcutMemo();
@@ -237,6 +242,42 @@
 					// Ignore event listener errors outside Desktop Tauri
 				}
 			}
+			if (isTauri() && !isStickyRoute) {
+				try {
+					const uUpd = await listen<{ memoUid?: string }>('xmemos:memo-updated', (ev) => {
+						if (disposed) return;
+						const targetUid = ev.payload?.memoUid;
+						tabCacheState.invalidateMemos();
+						if (targetUid && memosState.items.some((m) => m.memo.uid === targetUid)) {
+							void memoApi
+								.getByUid(targetUid)
+								.then((fresh) => {
+									if (!disposed) {
+										memosState.items = memosState.items.map((item) =>
+											item.memo.uid === targetUid ? fresh : item
+										);
+									}
+								})
+								.catch(() => {});
+						}
+					});
+					if (disposed) uUpd();
+					else unlistenMemoUpdated = uUpd;
+
+					const uDel = await listen<{ memoUid?: string }>('xmemos:memo-deleted', (ev) => {
+						if (disposed) return;
+						const targetUid = ev.payload?.memoUid;
+						tabCacheState.invalidateMemos();
+						if (targetUid) {
+							memosState.items = memosState.items.filter((item) => item.memo.uid !== targetUid);
+						}
+					});
+					if (disposed) uDel();
+					else unlistenMemoDeleted = uDel;
+				} catch {
+					// Ignore event listener errors outside Tauri
+				}
+			}
 		})();
 
 		return () => {
@@ -251,6 +292,8 @@
 			stopKeyboardSync();
 			unlistenShortcut?.();
 			unlistenMainOpen?.();
+			unlistenMemoUpdated?.();
+			unlistenMemoDeleted?.();
 		};
 	});
 
@@ -570,7 +613,7 @@
 	<Toast
 		position="center"
 		opened={toastState.opened}
-		class="!bottom-[calc(env(safe-area-inset-bottom,0px)+5.5rem)] md:!bottom-6 z-50 !max-w-[min(calc(100vw-2rem),26rem)] !rounded-2xl !shadow-xl"
+		class="!bottom-[calc(env(safe-area-inset-bottom,0px)+5.5rem)] md:!bottom-5 md:!left-auto md:!right-5 md:!translate-x-0 md:!w-auto md:!min-w-[18rem] md:!max-w-[24rem] z-[95] !max-w-[min(calc(100vw-2rem),26rem)] !rounded-2xl !border !border-[var(--xm-glass-border)] !shadow-2xl"
 	>
 		{#snippet button()}
 			<Button clear inline onclick={() => toastState.dismiss()}>{i18n.t('common.ok')}</Button>

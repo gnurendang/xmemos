@@ -124,13 +124,29 @@ fn try_kwin_dbus_keep_above(window_title: &str, keep_above: bool) -> bool {
         return false;
     };
     let bool_lit = if keep_above { "true" } else { "false" };
+    let raise_stmt = if keep_above {
+        "if (typeof workspace.raiseWindow === 'function') { workspace.raiseWindow(w); }"
+    } else {
+        ""
+    };
     let script_body = format!(
         "(function () {{\n\
            var list = (typeof workspace.windowList === 'function') ? workspace.windowList() : workspace.clientList();\n\
+           var matched = false;\n\
            for (var i = 0; i < list.length; ++i) {{\n\
              var w = list[i];\n\
-             if (w && w.caption === {escaped_title}) {{\n\
+             if (w && w.caption && (w.caption === {escaped_title} || w.caption.indexOf({escaped_title}) !== -1)) {{\n\
                w.keepAbove = {bool_lit};\n\
+               {raise_stmt}\n\
+               matched = true;\n\
+             }}\n\
+           }}\n\
+           if (!matched && workspace.activeWindow) {{\n\
+             var aw = workspace.activeWindow;\n\
+             var rc = (aw.resourceClass || aw.resourceName || '').toString().toLowerCase();\n\
+             if (rc.indexOf('xmemos') !== -1) {{\n\
+               aw.keepAbove = {bool_lit};\n\
+               if ({bool_lit} && typeof workspace.raiseWindow === 'function') {{ workspace.raiseWindow(aw); }}\n\
              }}\n\
            }}\n\
          }})();\n"
@@ -154,7 +170,7 @@ fn try_kwin_dbus_keep_above(window_title: &str, keep_above: bool) -> bool {
     }
 
     let abs_path = script_path.to_string_lossy().to_string();
-    let result = run_kwin_script_via_gdbus(&abs_path);
+    let result = run_kwin_script_via_gdbus(&abs_path) || run_kwin_script_via_qdbus(&abs_path);
     let _ = fs::remove_file(&script_path);
     result
 }
@@ -232,6 +248,47 @@ fn run_kwin_script_via_gdbus(abs_script_path: &str) -> bool {
     }
 
     executed
+}
+
+
+#[cfg(target_os = "linux")]
+fn run_kwin_script_via_qdbus(abs_script_path: &str) -> bool {
+    use std::process::Command;
+
+    for bin in ["qdbus6", "qdbus-qt6", "qdbus"] {
+        let Ok(load_out) = Command::new(bin)
+            .args([
+                "org.kde.KWin",
+                "/Scripting",
+                "org.kde.kwin.Scripting.loadScript",
+                abs_script_path,
+            ])
+            .output()
+        else {
+            continue;
+        };
+        if !load_out.status.success() {
+            continue;
+        }
+        let stdout = String::from_utf8_lossy(&load_out.stdout);
+        let Some(id) = stdout.trim().parse::<i64>().ok().filter(|v| *v >= 0) else {
+            continue;
+        };
+        for obj_path in [format!("/Scripting/Script{id}"), format!("/{id}")] {
+            if let Ok(r) = Command::new(bin)
+                .args(["org.kde.KWin", &obj_path, "org.kde.kwin.Script.run"])
+                .output()
+            {
+                if r.status.success() {
+                    let _ = Command::new(bin)
+                        .args(["org.kde.KWin", &obj_path, "org.kde.kwin.Script.stop"])
+                        .output();
+                    return true;
+                }
+            }
+        }
+    }
+    false
 }
 
 #[cfg(target_os = "linux")]

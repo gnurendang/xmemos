@@ -119,6 +119,12 @@ impl<R: Runtime> XmemosStorage<R> {
             .map_err(Into::into)
     }
 
+    pub fn sync_memo_widget(&self, req: SyncMemoWidgetRequest) -> Result<SyncMemoWidgetResponse> {
+        self.0
+            .run_mobile_plugin("syncMemoWidget", req)
+            .map_err(Into::into)
+    }
+
     pub fn compress_video(&self, req: CompressVideoRequest) -> Result<CompressVideoResponse> {
         self.0
             .run_mobile_plugin("compressVideo", req)

@@ -63,7 +63,9 @@
       },
       "deb": {
         "files": {
-          "/usr/share/metainfo/org.xmemos.app.metainfo.xml": "../packaging/flatpak/org.xmemos.app.metainfo.xml"
+          "/usr/share/metainfo/org.xmemos.app.metainfo.xml": "../packaging/flatpak/org.xmemos.app.metainfo.xml",
+          "/usr/share/icons/hicolor/scalable/apps/xmemos.svg": "icons/icon.svg",
+          "/usr/share/icons/hicolor/128x128/apps/org.xmemos.app.png": "icons/128x128.png"
         }
       }
     },

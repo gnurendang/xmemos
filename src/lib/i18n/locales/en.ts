@@ -131,7 +131,7 @@ export const en = {
 	'sticky.pinTopShort': 'On Top',
 	'sticky.alwaysOnTopOn': 'Always on top enabled',
 	'sticky.alwaysOnTopOff': 'Always on top disabled',
-	'sticky.alwaysOnTopWaylandHint': 'Your Wayland compositor manages Keep Above via the window menu (Alt+Space)',
+	'sticky.alwaysOnTopWaylandHint': 'Your Wayland compositor manages Keep Above via the window menu (Alt+F3 on KDE Plasma / Alt+Space on GNOME)',
 	'sticky.openInApp': 'Open in Xmemos',
 	'common.saved': 'Saved',
 	'memo.detailTitle': 'Memo Detail',

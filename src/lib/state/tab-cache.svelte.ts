@@ -17,64 +17,111 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { InboxItem } from '#lib/types/inbox.ts';
 import type { MemoView } from '#lib/types/memo.ts';
 import type { Resource } from '#lib/types/resource.ts';
 
+const CACHE_TTL_MS = 5 * 60 * 1000;
+
+interface CacheEntry<T> {
+	data: T;
+	ts: number;
+}
+
 /**
- * Lightweight, bounded in-memory SWR cache for primary tab routes (/explore, /review, /resources).
- * Eliminates skeleton flashes and IPC wait delays on tab switches while revalidating silently in the
- * background. Scoped strictly by active userId so account switches never leak stale data.
+ * Lightweight, TTL-bounded in-memory SWR cache for tab routes (/explore, /review, /resources,
+ * /archived, /inbox). Eliminates skeleton flashes and IPC wait delays on Android & Desktop
+ * tab switches while revalidating silently in the background and invalidating immediately
+ * on event-driven memo mutations. Scoped strictly by active userId.
  */
 class TabCacheState {
 	private ownerId: number | null = null;
-	private exploreList: MemoView[] | null = null;
-	private reviewList: MemoView[] | null = null;
-	private resourceList: Resource[] | null = null;
+	private exploreEntry: CacheEntry<MemoView[]> | null = null;
+	private reviewEntry: CacheEntry<MemoView[]> | null = null;
+	private resourceEntry: CacheEntry<Resource[]> | null = null;
+	private archivedEntry: CacheEntry<MemoView[]> | null = null;
+	private inboxEntry: CacheEntry<InboxItem[]> | null = null;
 
 	private syncOwner(userId: number | null): void {
 		if (this.ownerId !== userId) {
 			this.ownerId = userId;
-			this.exploreList = null;
-			this.reviewList = null;
-			this.resourceList = null;
+			this.exploreEntry = null;
+			this.reviewEntry = null;
+			this.resourceEntry = null;
+			this.archivedEntry = null;
+			this.inboxEntry = null;
 		}
+	}
+
+	private readFresh<T>(entry: CacheEntry<T> | null): T | null {
+		if (!entry) return null;
+		if (Date.now() - entry.ts > CACHE_TTL_MS) return null;
+		return entry.data;
 	}
 
 	getExplore(userId: number | null): MemoView[] | null {
 		this.syncOwner(userId);
-		return this.exploreList;
+		return this.readFresh(this.exploreEntry);
 	}
 
 	setExplore(userId: number | null, items: MemoView[]): void {
 		this.syncOwner(userId);
-		this.exploreList = items.slice(0, 60);
+		this.exploreEntry = { data: items.slice(0, 60), ts: Date.now() };
 	}
 
 	getReview(userId: number | null): MemoView[] | null {
 		this.syncOwner(userId);
-		return this.reviewList;
+		return this.readFresh(this.reviewEntry);
 	}
 
 	setReview(userId: number | null, items: MemoView[]): void {
 		this.syncOwner(userId);
-		this.reviewList = items.slice(0, 500);
+		this.reviewEntry = { data: items.slice(0, 500), ts: Date.now() };
 	}
 
 	getResources(userId: number | null): Resource[] | null {
 		this.syncOwner(userId);
-		return this.resourceList;
+		return this.readFresh(this.resourceEntry);
 	}
 
 	setResources(userId: number | null, items: Resource[]): void {
 		this.syncOwner(userId);
-		this.resourceList = items.slice(0, 200);
+		this.resourceEntry = { data: items.slice(0, 200), ts: Date.now() };
+	}
+
+	getArchived(userId: number | null): MemoView[] | null {
+		this.syncOwner(userId);
+		return this.readFresh(this.archivedEntry);
+	}
+
+	setArchived(userId: number | null, items: MemoView[]): void {
+		this.syncOwner(userId);
+		this.archivedEntry = { data: items.slice(0, 60), ts: Date.now() };
+	}
+
+	getInbox(userId: number | null): InboxItem[] | null {
+		this.syncOwner(userId);
+		return this.readFresh(this.inboxEntry);
+	}
+
+	setInbox(userId: number | null, items: InboxItem[]): void {
+		this.syncOwner(userId);
+		this.inboxEntry = { data: items.slice(0, 60), ts: Date.now() };
+	}
+
+	invalidateMemos(): void {
+		this.exploreEntry = null;
+		this.reviewEntry = null;
+		this.archivedEntry = null;
 	}
 
 	clear(): void {
 		this.ownerId = null;
-		this.exploreList = null;
-		this.reviewList = null;
-		this.resourceList = null;
+		this.exploreEntry = null;
+		this.reviewEntry = null;
+		this.resourceEntry = null;
+		this.archivedEntry = null;
+		this.inboxEntry = null;
 	}
 }
 

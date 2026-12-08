@@ -133,7 +133,7 @@ export const id: Record<TranslationKey, string> = {
 	'sticky.pinTopShort': 'Di Atas',
 	'sticky.alwaysOnTopOn': 'Selalu di atas aktif',
 	'sticky.alwaysOnTopOff': 'Selalu di atas nonaktif',
-	'sticky.alwaysOnTopWaylandHint': 'Kompositor Wayland ini mengatur Tetap di Atas lewat menu jendela (Alt+Spasi)',
+	'sticky.alwaysOnTopWaylandHint': 'Kompositor Wayland ini mengatur Tetap di Atas lewat menu jendela (Alt+F3 di KDE Plasma / Alt+Spasi di GNOME)',
 	'sticky.openInApp': 'Buka di Xmemos',
 	'common.saved': 'Tersimpan',
 	'memo.detailTitle': 'Detail Memo',

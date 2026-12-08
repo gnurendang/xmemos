@@ -37,9 +37,10 @@ import java.util.concurrent.Executors
  * MainActivity.onCreate(). Offloads two critical cold-start bottlenecks off the UI thread:
  * 1. Pre-resolves and caches the Android media root directory (`externalMediaDirs`) so Rust's
  *    `getMediaRoot()` IPC returns in 0ms without blocking on storage I/O.
- * 2. Triggers official Jetpack WebKit `WebViewCompat.startUpWebView()` (`androidx.webkit:webkit:1.16.0`)
- *    on a dedicated background executor so Chromium's heavy native initialization runs in parallel
- *    before `MainActivity` inflates the Tauri WebView.
+ * 2. Triggers official Jetpack WebKit `WebViewCompat.startUpWebView()` with
+ *    `setShouldRunUiThreadStartUpTasks(false)` (Android Developers Dec 2026 guidance) so only
+ *    background Chromium initialization runs before MainActivity paints Frame 0, keeping the
+ *    UI thread 100% unblocked and eliminating cold-start blank screens.
  */
 class XmemosEarlyStartupProvider : ContentProvider() {
     companion object {
@@ -73,14 +74,16 @@ class XmemosEarlyStartupProvider : ContentProvider() {
     override fun onCreate(): Boolean {
         val appContext = context?.applicationContext ?: return true
 
-        // 1. Official Jetpack WebKit asynchronous WebView startup (Android Developers Oct 2026)
+        // 1. Official Jetpack WebKit asynchronous background-only WebView startup (Android Developers Dec 2026)
         runCatching {
             val webViewExecutor = Executors.newSingleThreadExecutor { runnable ->
                 Thread(runnable, "xmemos-webview-init").apply {
                     isDaemon = true
                 }
             }
-            val startUpConfig = WebViewStartUpConfig.Builder(webViewExecutor).build()
+            val startUpConfig = WebViewStartUpConfig.Builder(webViewExecutor)
+                .setShouldRunUiThreadStartUpTasks(false)
+                .build()
             WebViewCompat.startUpWebView(
                 appContext,
                 startUpConfig,

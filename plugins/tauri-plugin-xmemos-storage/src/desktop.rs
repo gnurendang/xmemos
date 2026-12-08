@@ -297,6 +297,10 @@ impl<R: Runtime> XmemosStorage<R> {
         })
     }
 
+    pub fn sync_memo_widget(&self, _req: SyncMemoWidgetRequest) -> Result<SyncMemoWidgetResponse> {
+        Ok(SyncMemoWidgetResponse { updated_widgets: 0 })
+    }
+
     pub fn compress_video(&self, req: CompressVideoRequest) -> Result<CompressVideoResponse> {
         let orig = fs::metadata(&req.source_path).map(|m| m.len()).unwrap_or(0);
         Ok(CompressVideoResponse {

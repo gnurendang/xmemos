@@ -35,7 +35,9 @@
 	let users = $state<User[]>([]);
 	let username = $state('');
 	let password = $state('');
+	let confirmPassword = $state('');
 	let nickname = $state('');
+	let passwordMismatch = $derived(confirmPassword.length > 0 && password !== confirmPassword);
 	let role = $state<'USER' | 'ADMIN'>('USER');
 	let busy = $state(false);
 
@@ -46,6 +48,10 @@
 	async function createAccount(e?: SubmitEvent): Promise<void> {
 		e?.preventDefault();
 		if (!username.trim() || !password) return;
+		if (password !== confirmPassword) {
+			toastState.show(i18n.t('auth.passwordMismatch'), 'error');
+			return;
+		}
 		busy = true;
 		try {
 			await userApi.adminCreate({
@@ -56,6 +62,7 @@
 			});
 			username = '';
 			password = '';
+			confirmPassword = '';
 			nickname = '';
 			await load();
 			await authState.refresh();
@@ -121,6 +128,26 @@
 					class="xm-input"
 				/>
 			</div>
+			<div>
+				<label for="new-user-confirm-password" class="mb-1 block text-xs font-semibold xm-text-secondary">
+					{i18n.t('auth.confirmPassword')}
+				</label>
+				<input
+					id="new-user-confirm-password"
+					type="password"
+					required
+					autocomplete="new-password"
+					bind:value={confirmPassword}
+					placeholder={i18n.t('auth.confirmPasswordPlaceholder')}
+					aria-invalid={passwordMismatch}
+					class="xm-input {passwordMismatch ? '!border-[#d70015] dark:!border-[#ff453a]' : ''}"
+				/>
+				{#if passwordMismatch}
+					<p class="mt-1 text-[11px] font-medium xm-text-danger" role="alert">
+						{i18n.t('auth.passwordMismatch')}
+					</p>
+				{/if}
+			</div>
 			{#if authState.isHost}
 				<div>
 					<span class="mb-1.5 block text-xs font-semibold xm-text-secondary">{i18n.t('users.role')}</span>
@@ -134,7 +161,7 @@
 					</Segmented>
 				</div>
 			{/if}
-			<Button rounded type="submit" disabled={busy}>{i18n.t('users.createUser')}</Button>
+			<Button rounded type="submit" disabled={busy || passwordMismatch || !confirmPassword}>{i18n.t('users.createUser')}</Button>
 		</form>
 
 		<div>
