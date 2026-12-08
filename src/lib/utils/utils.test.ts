@@ -29,7 +29,7 @@ import {
 	parseLocalDateTimeInput,
 	toLocalDateKey
 } from './date';
-import { highlightHtmlMatches, renderMemoMarkdown, stripMarkdownToPlainText } from './markdown.ts';
+import { SAFE_ALLOWED_URI_REGEXP, highlightHtmlMatches, renderMemoMarkdown, stripMarkdownToPlainText } from './markdown.ts';
 
 describe('Xmemos frontend utilities', () => {
 	it('builds hierarchical nested tag trees accurately', () => {
@@ -76,6 +76,21 @@ describe('Xmemos frontend utilities', () => {
 		expect(checkboxMatches).toHaveLength(2);
 		expect(html).toContain('data-task-index="0"');
 		expect(html).toContain('data-task-index="1" checked');
+	});
+
+	it('assigns pre-order task indices for nested task lists matching Rust top-down order', () => {
+		const html = renderMemoMarkdown('- [ ] Parent\n  - [ ] Child\n- [x] Sibling');
+		const indices = Array.from(html.matchAll(/data-task-index="(\d+)"/g)).map((m) => Number(m[1]));
+		expect(indices).toEqual([0, 1, 2]);
+	});
+
+	it('allows non-scheme attribute values in SAFE_ALLOWED_URI_REGEXP while blocking XSS schemes', () => {
+		for (const safe of ['0', '1', '', 'checkbox', 'dev/git', '/memo/1', '#tag', 'https://trakteer.id/gnurendang', 'xmemos-media://localhost/abc']) {
+			expect(SAFE_ALLOWED_URI_REGEXP.test(safe)).toBe(true);
+		}
+		for (const unsafe of ['javascript:alert(1)', 'JAVASCRIPT:void(0)', 'data:text/html,<script>1</script>', 'vbscript:msgbox(1)', 'file:///etc/passwd']) {
+			expect(SAFE_ALLOWED_URI_REGEXP.test(unsafe)).toBe(false);
+		}
 	});
 });
 

@@ -25,6 +25,15 @@ import { escapeHtml, highlightCodeBlock } from './code-highlight.ts';
 const MAX_RENDER_CACHE = 250;
 const renderCache = new Map<string, string>();
 
+/**
+ * Cure53 DOMPurify-compliant URI allowlist: permits safe explicit URI schemes
+ * (http/https/mailto/tel/geo/xmemos-media) AND plain non-scheme attribute values
+ * (e.g., data-task-index="0", checked="", data-tag="dev/git", data-copy-code="1")
+ * while strictly blocking javascript:, vbscript:, data:, and file: protocols.
+ */
+export const SAFE_ALLOWED_URI_REGEXP =
+	/^(?:(?:https?|mailto|tel|geo|xmemos-media):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$)|$)/i;
+
 type KatexLike = {
 	renderToString: (tex: string, opts: { displayMode: boolean; throwOnError: boolean }) => string;
 };
@@ -145,6 +154,8 @@ export function renderMemoMarkdown(markdown: string): string {
 	renderer.checkbox = () => '';
 
 	renderer.listitem = function (token) {
+		// Assign pre-order index BEFORE recursing into nested lists so indices match Rust's top-down line order 1:1
+		const idx = token.task ? taskIndex++ : -1;
 		const contentTokens = token.task
 			? token.tokens.filter((t) => t.type !== 'checkbox')
 			: token.tokens;
@@ -154,9 +165,8 @@ export function renderMemoMarkdown(markdown: string): string {
 			.replace(/<input(?![^>]*class="xm-task-checkbox")\b[^>]*type=["']checkbox["'][^>]*>\s*/gi, '')
 			.trim();
 		if (token.task) {
-			const idx = taskIndex++;
 			const checkedAttr = token.checked ? ' checked' : '';
-			return `<li class="xm-task-item"><input type="checkbox" class="xm-task-checkbox" data-task-index="${idx}"${checkedAttr} /><span class="xm-task-label">${inner}</span></li>`;
+			return `<li class="xm-task-item"><input type="checkbox" class="xm-task-checkbox" data-task-index="${idx}"${checkedAttr} /><div class="xm-task-label">${inner}</div></li>`;
 		}
 		return `<li>${inner}</li>`;
 	};
@@ -200,7 +210,7 @@ export function renderMemoMarkdown(markdown: string): string {
 						'xmlns'
 					],
 					FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'form', 'base', 'meta', 'link'],
-					ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto|tel|geo|xmemos-media):|\/|#)/i
+					ALLOWED_URI_REGEXP: SAFE_ALLOWED_URI_REGEXP
 				});
 
 	if (renderCache.size >= MAX_RENDER_CACHE) {

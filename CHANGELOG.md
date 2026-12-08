@@ -3,6 +3,18 @@
 All notable changes to **Xmemos** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.7] - 2026-12-08
+
+### Fixed
+- **Toast UI/UX Offside Outline & Contrast (`src/routes/+layout.svelte`)**: Removed `!border`, `!rounded-2xl`, `!shadow-2xl`, and `md:!min-w-[18rem]` from Konsta UI v5 `<Toast>`'s outer positioning wrapper (`!w-fit !border-0 !bg-transparent !shadow-none !p-0`) so only the single native iOS glass pill renders cleanly with zero offside outer outline, and styled the `OK` dismiss button with `--xm-accent` for crisp readability across all Light/Dark accent themes.
+
+## [1.0.6] - 2026-12-08
+
+### Fixed
+- **Interactive Memo Checkboxes, `#tags`, and Code Copy on Android & Desktop (`markdown.ts`)**: Fixed Cure53 `DOMPurify` `ALLOWED_URI_REGEXP` (`SAFE_ALLOWED_URI_REGEXP`) by restoring DOMPurify's official non-scheme attribute clause (`[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$)|$`) so WebViews no longer strip `data-task-index`, `checked`, `data-tag`, or `data-copy-code` while still strictly blocking `javascript:`, `vbscript:`, `data:`, and `file:` URIs.
+- **Nested, Ordered, Blockquoted & Fenced-Code Task Checklists (`markdown.ts`, `store/memo.rs`)**: Allocated `taskIndex++` in pre-order before `this.parser.parse()` (fixing nested checklist index inversion), switched `.xm-task-label` to valid HTML5 `<div>`, and hardened Rust `toggle_task_checkbox` to skip ` ``` ` / `~~~` fenced code blocks, match unordered/ordered/blockquoted tasks, and flip only the leading checkbox marker without corrupting literal `[ ]` in task text.
+- **Android Touch & Controlled Toggle Reliability (`MemoContent.svelte`, `app.css`, `sticky/[uid]/+page.svelte`)**: Made checkbox clicks state-driven (`preventDefault` + `stopPropagation`), added per-index in-flight double-tap locking, keyboard `Space`/`Enter` toggling, error toasts on failure, expanded `::after` touch hit-target (`inset: -10px`), and enabled task toggling on owned Sticky Note comments.
+
 ## [1.0.5] - 2026-12-08
 
 ### Fixed

@@ -28,7 +28,7 @@
 		content: string;
 		canToggleTask?: boolean;
 		highlightTerms?: string[];
-		onToggleTask?: (taskIndex: number) => void;
+		onToggleTask?: (taskIndex: number) => void | Promise<void>;
 		onSelectTag?: (tag: string) => void;
 	}
 
@@ -41,6 +41,19 @@
 	}: Props = $props();
 
 	let katexTick = $state(0);
+	const togglingIndices = new Set<number>();
+
+	function triggerTaskToggle(idx: number): void {
+		if (!canToggleTask || !onToggleTask || Number.isNaN(idx) || togglingIndices.has(idx)) return;
+		togglingIndices.add(idx);
+		void Promise.resolve(onToggleTask(idx))
+			.catch((err) => {
+				toastState.show(err instanceof Error ? err.message : String(err), 'error');
+			})
+			.finally(() => {
+				togglingIndices.delete(idx);
+			});
+	}
 	$effect(() => {
 		if (!content.includes('$')) return;
 		return onKatexReady(() => {
@@ -72,16 +85,11 @@
 			return;
 		}
 
-		if (target instanceof HTMLInputElement && target.dataset.taskIndex !== undefined) {
+		const checkbox = target.closest<HTMLInputElement>('input.xm-task-checkbox[data-task-index]');
+		if (checkbox && checkbox.dataset.taskIndex !== undefined) {
+			event.preventDefault();
 			event.stopPropagation();
-			if (!canToggleTask) {
-				event.preventDefault();
-				return;
-			}
-			const idx = Number(target.dataset.taskIndex);
-			if (!Number.isNaN(idx) && onToggleTask) {
-				onToggleTask(idx);
-			}
+			triggerTaskToggle(Number(checkbox.dataset.taskIndex));
 			return;
 		}
 
@@ -92,10 +100,23 @@
 			onSelectTag(tagBtn.dataset.tag);
 		}
 	}
+	function handleKeydown(event: KeyboardEvent): void {
+		if (event.key !== ' ' && event.key !== 'Enter') return;
+		const target = event.target as HTMLElement | null;
+		const checkbox = target?.closest<HTMLInputElement>('input.xm-task-checkbox[data-task-index]');
+		if (checkbox && checkbox.dataset.taskIndex !== undefined) {
+			event.preventDefault();
+			event.stopPropagation();
+			triggerTaskToggle(Number(checkbox.dataset.taskIndex));
+		}
+	}
 </script>
 
-<!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="memo-prose text-[15px]" onclick={handleClick}>
+<div
+	class="memo-prose text-[15px] {!canToggleTask ? 'xm-prose-readonly' : ''}"
+	onclick={handleClick}
+	onkeydown={handleKeydown}
+>
 	{@html renderedHtml}
 </div>

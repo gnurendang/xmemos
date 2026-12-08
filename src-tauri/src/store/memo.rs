@@ -135,14 +135,32 @@ fn link_regex() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"https?://[^\s\)]+").expect("valid link regex"))
 }
 
-fn task_list_regex() -> &'static Regex {
+fn task_line_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"(?m)^\s*[-*+]\s+\[[ xX]\]\s+").expect("valid task regex"))
+    RE.get_or_init(|| {
+        Regex::new(r"^((?:\s*>\s*)*\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\](?:\s|$))")
+            .expect("valid task line regex")
+    })
 }
 
-fn incomplete_task_regex() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"(?m)^\s*[-*+]\s+\[ \]\s+").expect("valid incomplete task regex"))
+fn detect_fence_marker(line: &str) -> Option<(char, usize)> {
+    let trimmed = line.trim_start();
+    let first = trimmed.chars().next()?;
+    if first != '`' && first != '~' {
+        return None;
+    }
+    let count = trimmed.chars().take_while(|&c| c == first).count();
+    if count >= 3 {
+        Some((first, count))
+    } else {
+        None
+    }
+}
+
+fn is_closing_fence(line: &str, fence_char: char, min_len: usize) -> bool {
+    let trimmed = line.trim_start();
+    let count = trimmed.chars().take_while(|&c| c == fence_char).count();
+    count >= min_len && trimmed[count..].trim().is_empty()
 }
 
 fn code_regex() -> &'static Regex {
@@ -154,16 +172,28 @@ fn code_regex() -> &'static Regex {
 pub fn extract_payload(content: &str, location: Option<MemoLocation>) -> MemoPayload {
     // Strip fenced code blocks when extracting #tags so code comments aren't mistaken for tags
     let mut non_code = String::with_capacity(content.len());
-    let mut in_fence = false;
+    let mut active_fence: Option<(char, usize)> = None;
+    let mut has_task_list = false;
+    let mut has_incomplete_tasks = false;
     for line in content.lines() {
-        if line.trim_start().starts_with("```") {
-            in_fence = !in_fence;
+        if let Some((fc, min_len)) = active_fence {
+            if is_closing_fence(line, fc, min_len) {
+                active_fence = None;
+            }
             continue;
         }
-        if !in_fence {
-            non_code.push_str(line);
-            non_code.push('\n');
+        if let Some(fence) = detect_fence_marker(line) {
+            active_fence = Some(fence);
+            continue;
         }
+        if let Some(caps) = task_line_regex().captures(line) {
+            has_task_list = true;
+            if &caps[2] == " " {
+                has_incomplete_tasks = true;
+            }
+        }
+        non_code.push_str(line);
+        non_code.push('\n');
     }
 
     let mut tags_set = BTreeSet::new();
@@ -180,39 +210,53 @@ pub fn extract_payload(content: &str, location: Option<MemoLocation>) -> MemoPay
         tags: tags_set.into_iter().collect(),
         property: MemoProperty {
             has_link: link_regex().is_match(content),
-            has_task_list: task_list_regex().is_match(content),
+            has_task_list,
             has_code: code_regex().is_match(content),
-            has_incomplete_tasks: incomplete_task_regex().is_match(content),
+            has_incomplete_tasks,
         },
         location,
     }
 }
 
-/// Toggles the Nth (0-indexed) Markdown task checkbox `- [ ]` <-> `- [x]` in content.
+/// Toggles the Nth (0-indexed) Markdown task checkbox `[ ]` <-> `[x]` in content,
+/// skipping fenced code blocks and matching unordered, ordered, nested, and blockquoted tasks.
 pub fn toggle_task_checkbox(content: &str, task_index: usize) -> AppResult<String> {
     let mut current_index = 0usize;
     let mut lines: Vec<String> = Vec::new();
     let mut found = false;
+    let mut active_fence: Option<(char, usize)> = None;
 
     for line in content.lines() {
-        if !found && task_list_regex().is_match(line) {
-            if current_index == task_index {
-                let updated = if line.contains("[ ]") {
-                    line.replacen("[ ]", "[x]", 1)
-                } else if line.contains("[x]") {
-                    line.replacen("[x]", "[ ]", 1)
-                } else {
-                    line.replacen("[X]", "[ ]", 1)
-                };
-                lines.push(updated);
-                found = true;
-            } else {
-                lines.push(line.to_string());
+        if let Some((fc, min_len)) = active_fence {
+            if is_closing_fence(line, fc, min_len) {
+                active_fence = None;
             }
-            current_index += 1;
-        } else {
             lines.push(line.to_string());
+            continue;
         }
+        if let Some(fence) = detect_fence_marker(line) {
+            active_fence = Some(fence);
+            lines.push(line.to_string());
+            continue;
+        }
+
+        if !found {
+            if let Some(caps) = task_line_regex().captures(line) {
+                if current_index == task_index {
+                    let prefix = &caps[1];
+                    let state = &caps[2];
+                    let suffix_start = caps.get(3).map_or(line.len(), |m| m.start());
+                    let next_mark = if state == " " { "x" } else { " " };
+                    lines.push(format!("{prefix}{next_mark}{}", &line[suffix_start..]));
+                    found = true;
+                } else {
+                    lines.push(line.to_string());
+                }
+                current_index += 1;
+                continue;
+            }
+        }
+        lines.push(line.to_string());
     }
 
     if !found {
@@ -491,5 +535,27 @@ pub fn can_view_memo(memo: &Memo, viewer_id: Option<i64>) -> bool {
         "PROTECTED" => viewer_id.is_some(),
         "PRIVATE" => viewer_id == Some(memo.creator_id),
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn toggles_tasks_skipping_code_fences_and_preserving_inline_brackets() {
+        let md = "```md\n- [ ] code example\n```\n- [ ] Parent\n  - [x] Child [ ] literal\n1. [ ] Ordered\n> - [ ] Quoted";
+        let t0 = toggle_task_checkbox(md, 0).expect("toggle parent");
+        assert!(t0.contains("- [ ] code example"));
+        assert!(t0.contains("- [x] Parent"));
+
+        let t1 = toggle_task_checkbox(&t0, 1).expect("toggle child with literal brackets");
+        assert!(t1.contains("  - [ ] Child [ ] literal"));
+
+        let t2 = toggle_task_checkbox(&t1, 2).expect("toggle ordered");
+        assert!(t2.contains("1. [x] Ordered"));
+
+        let t3 = toggle_task_checkbox(&t2, 3).expect("toggle quoted");
+        assert!(t3.contains("> - [x] Quoted"));
     }
 }

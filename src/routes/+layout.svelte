@@ -609,14 +609,21 @@
 		{/snippet}
 	</Dialog>
 
-	<!-- Toast positioned cleanly above the mobile floating Tabbar so it never overlaps navigation -->
+	<!-- Toast positioned cleanly above the mobile floating Tabbar (outer wrapper stays borderless so Konsta's inner iOS glass pill renders with zero offside outline) -->
 	<Toast
 		position="center"
 		opened={toastState.opened}
-		class="!bottom-[calc(env(safe-area-inset-bottom,0px)+5.5rem)] md:!bottom-5 md:!left-auto md:!right-5 md:!translate-x-0 md:!w-auto md:!min-w-[18rem] md:!max-w-[24rem] z-[95] !max-w-[min(calc(100vw-2rem),26rem)] !rounded-2xl !border !border-[var(--xm-glass-border)] !shadow-2xl"
+		class="!bottom-[calc(env(safe-area-inset-bottom,0px)+5.5rem)] md:!bottom-5 md:!left-auto md:!right-5 md:!translate-x-0 !w-fit !max-w-[min(calc(100vw-2rem),24rem)] z-[95] !border-0 !bg-transparent !shadow-none !p-0"
 	>
 		{#snippet button()}
-			<Button clear inline onclick={() => toastState.dismiss()}>{i18n.t('common.ok')}</Button>
+			<Button
+				clear
+				inline
+				class="!text-[var(--xm-accent)] !font-semibold shrink-0"
+				onclick={() => toastState.dismiss()}
+			>
+				{i18n.t('common.ok')}
+			</Button>
 		{/snippet}
 		<div class="shrink text-[13px] font-medium leading-snug" role="status" aria-live="polite">
 			{toastState.message}

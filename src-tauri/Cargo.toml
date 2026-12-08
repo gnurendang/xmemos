@@ -1,6 +1,6 @@
 [package]
 name = "xmemos"
-version = "1.0.5"
+version = "1.0.7"
 description = "Privacy-first 100% offline multi-platform microblogging app with 1:1 Official Memos SQLite compatibility"
 authors = ["Xmemos Contributors"]
 license = "AGPL-3.0-or-later"

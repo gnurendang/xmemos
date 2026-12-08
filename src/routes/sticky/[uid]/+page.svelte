@@ -646,7 +646,15 @@
 										</span>
 										<span class="shrink-0 tabular-nums">{formatFullTimestamp(comment.memo.createdTs)}</span>
 									</div>
-									<MemoContent content={comment.memo.content} onSelectTag={handleSelectTag} />
+									<MemoContent
+										content={comment.memo.content}
+										canToggleTask={authState.currentUser !== null && authState.currentUser.id === comment.memo.creatorId}
+										onToggleTask={async (idx) => {
+											const updated = await memoApi.toggleTask(comment.memo.id, idx);
+											comments = comments.map((item) => (item.memo.id === comment.memo.id ? updated : item));
+										}}
+										onSelectTag={handleSelectTag}
+									/>
 								</div>
 							{/each}
 							<button
