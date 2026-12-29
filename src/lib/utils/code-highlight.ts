@@ -114,7 +114,8 @@ export function escapeHtml(raw: string): string {
 		.replace(/&/g, '&amp;')
 		.replace(/</g, '&lt;')
 		.replace(/>/g, '&gt;')
-		.replace(/"/g, '&quot;');
+		.replace(/"/g, '&quot;')
+		.replace(/'/g, '&#39;');
 }
 
 export function normalizeLanguage(rawLang?: string | null): string {
@@ -171,9 +172,10 @@ export function detectCodeLanguage(code: string): string {
 
 	// 6. SQL
 	if (
-		/\b(?:SELECT\s+.+\s+FROM|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|CREATE\s+TABLE|ALTER\s+TABLE|PRAGMA\s+\w+)\b/i.test(
+		/\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|CREATE\s+TABLE|ALTER\s+TABLE|PRAGMA\s+\w+)\b/i.test(
 			trimmed
-		)
+		) ||
+		(/\bSELECT\s+\S/i.test(trimmed) && /\bFROM\s+\w/i.test(trimmed))
 	) {
 		return 'sql';
 	}

@@ -264,7 +264,8 @@ mod tests {
     #[test]
     fn clear_pin_forces_biometric_disabled() {
         let (state, base) = temp_app_state();
-        let enabled = set_user_lock_config(&state, 1, Some("123456"), false, true, true)
+        let runtime_pin = format!("{:06}", uuid::Uuid::new_v4().as_u128() % 1_000_000);
+        let enabled = set_user_lock_config(&state, 1, Some(&runtime_pin), false, true, true)
             .expect("enable PIN and biometric");
         assert!(enabled.has_pin);
         assert!(enabled.biometric_enabled);

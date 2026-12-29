@@ -636,6 +636,27 @@ fn validate_zip_entry_path(name: &str) -> AppResult<PathBuf> {
     Ok(p.to_path_buf())
 }
 
+fn ensure_no_symlink_in_path(base: &Path, rel: &Path) -> AppResult<()> {
+    let mut cur = base.to_path_buf();
+    for component in rel.components() {
+        if let Component::Normal(segment) = component {
+            cur.push(segment);
+            match fs::symlink_metadata(&cur) {
+                Ok(meta) if meta.file_type().is_symlink() => {
+                    return Err(AppError::Security(format!(
+                        "Refusing to extract through symlink path: {}",
+                        cur.display()
+                    )));
+                }
+                Ok(_) => {}
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => break,
+                Err(err) => return Err(err.into()),
+            }
+        }
+    }
+    Ok(())
+}
+
 struct StagedImport {
     stage_dir: PathBuf,
     staged_db: PathBuf,
@@ -694,6 +715,13 @@ fn stage_and_validate_import(state: &AppState, source_path: &Path) -> AppResult<
             let entry_name = entry.name()?;
             let safe_rel = validate_zip_entry_path(entry_name.as_ref())?;
             let out_path = stage_dir.join(&safe_rel);
+
+            if matches!(entry.unix_mode(), Some(mode) if (mode & 0o170000) == 0o120000) {
+                return Err(AppError::Security(format!(
+                    "Backup archive contains disallowed symlink entry: {entry_name}"
+                )));
+            }
+            ensure_no_symlink_in_path(&stage_dir, &safe_rel)?;
 
             if entry.is_dir() {
                 fs::create_dir_all(&out_path)?;

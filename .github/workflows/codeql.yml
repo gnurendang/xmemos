@@ -20,6 +20,10 @@
 name: CodeQL Security Audit
 
 on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
   schedule:
     # Run automatically once a week every Monday at 02:00 UTC (09:00 WIB)
     - cron: '0 2 * * 1'

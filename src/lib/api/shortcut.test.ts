@@ -32,11 +32,22 @@ describe('buildMemoShortcutMeta', () => {
 		expect(meta.preview.length).toBeLessThanOrEqual(120);
 	});
 
-	it('falls back cleanly on empty content and truncates long titles', () => {
+	it('falls back cleanly on empty and whitespace-only memos', () => {
+		expect(buildMemoShortcutMeta('')).toEqual({
+			title: 'Xmemos Memo',
+			preview: ''
+		});
 		expect(buildMemoShortcutMeta('   \n\t  ')).toEqual({
 			title: 'Xmemos Memo',
 			preview: ''
 		});
+		expect(buildMemoShortcutMeta('\n\n   \r\n')).toEqual({
+			title: 'Xmemos Memo',
+			preview: ''
+		});
+	});
+
+	it('handles short single-line memos and truncates long titles', () => {
 		expect(buildMemoShortcutMeta('Short note')).toEqual({
 			title: 'Short note',
 			preview: ''
@@ -45,6 +56,26 @@ describe('buildMemoShortcutMeta', () => {
 		expect(longMeta.title.length).toBeLessThanOrEqual(48);
 		expect(longMeta.title.endsWith('...')).toBe(true);
 		expect(longMeta.preview).toBe('A'.repeat(80));
+	});
+
+	it('truncates single-line memos longer than 360 characters in preview', () => {
+		const longSingleLine = 'B'.repeat(420);
+		const meta = buildMemoShortcutMeta(longSingleLine);
+		expect(meta.title).toBe(`${'B'.repeat(45)}...`);
+		expect(meta.title.length).toBeLessThanOrEqual(48);
+		expect(meta.preview.length).toBeLessThanOrEqual(360);
+		expect(meta.preview.endsWith('...')).toBe(true);
+		expect(meta.preview).toBe(`${'B'.repeat(357)}...`);
+	});
+
+	it('truncates multi-line memos whose body exceeds 360 characters in preview', () => {
+		const longBodyLine1 = 'C'.repeat(200);
+		const longBodyLine2 = 'D'.repeat(200);
+		const meta = buildMemoShortcutMeta(`# Release Notes\n${longBodyLine1}\n${longBodyLine2}`);
+		expect(meta.title).toBe('Release Notes');
+		expect(meta.preview.length).toBeLessThanOrEqual(360);
+		expect(meta.preview.endsWith('...')).toBe(true);
+		expect(meta.preview).not.toContain('Release Notes');
 	});
 });
 

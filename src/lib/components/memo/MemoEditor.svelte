@@ -379,6 +379,15 @@
 		activeUploads = activeUploads.filter((item) => item.id !== uploadId);
 	}
 
+	let uploadSeq = 0;
+
+	function createUploadId(): string {
+		if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+			return crypto.randomUUID();
+		}
+		return `${Date.now()}-${++uploadSeq}`;
+	}
+
 	async function uploadFiles(files: File[]): Promise<void> {
 		if (files.length === 0) return;
 		uploadValidationError = null;
@@ -386,7 +395,7 @@
 		if (validFiles.length === 0) return;
 
 		for (const file of validFiles) {
-			const uploadId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+			const uploadId = createUploadId();
 			const isCompressible = file.type.startsWith('image/') || file.type.startsWith('video/');
 			activeUploads = [
 				...activeUploads,
@@ -443,7 +452,7 @@
 				if (picked.size > 0 && !checkUploadSizeLimit(picked.filename, picked.size)) {
 					return;
 				}
-				const uploadId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+				const uploadId = createUploadId();
 				const isCompressible = Boolean(picked.mimeType?.startsWith('image/') || picked.mimeType?.startsWith('video/'));
 				activeUploads = [
 					...activeUploads,

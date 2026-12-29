@@ -177,14 +177,14 @@ export function buildMemoShortcutMeta(content: string): { title: string; preview
 		.map((l) => l.trim())
 		.filter((l) => l.length > 0);
 
-	if (lines.length === 0) {
+	const [firstLine, ...restLines] = lines;
+	if (firstLine === undefined) {
 		return { title: 'Xmemos Memo', preview: '' };
 	}
 
-	const firstLine = lines[0];
 	const title = firstLine.length > 48 ? `${firstLine.slice(0, 45).trimEnd()}...` : firstLine;
 
-	if (lines.length === 1) {
+	if (restLines.length === 0) {
 		const preview =
 			firstLine.length > 48
 				? firstLine.length > 360
@@ -194,7 +194,7 @@ export function buildMemoShortcutMeta(content: string): { title: string; preview
 		return { title, preview };
 	}
 
-	const body = lines.slice(1).join('\n');
+	const body = restLines.join('\n');
 	const preview = body.length > 360 ? `${body.slice(0, 357).trimEnd()}...` : body;
 	return { title, preview };
 }

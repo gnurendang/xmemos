@@ -3,6 +3,25 @@
 All notable changes to **Xmemos** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.9] - 2026-12-29
+
+### Fixed
+- **TypeScript Strictness (`pnpm check` / `svelte-check`)**: Resolved 8 TypeScript errors under `"noUncheckedIndexedAccess": true` by explicitly narrowing `lines[0]` in `buildMemoShortcutMeta` (`src/lib/api/shortcut.ts`) and expanded unit test coverage in `src/lib/api/shortcut.test.ts`.
+- **CodeQL — `rust/hard-coded-cryptographic-value` (#27–#33)**: Replaced hardcoded test passwords and PINs in `src-tauri/tests/compatibility_tests.rs` and `src-tauri/src/service/auth.rs` with runtime UUID-derived test values (zero new crates, zero alert suppressions).
+- **CodeQL — `js/bad-tag-filter` (#22)**: Replaced regex HTML tag splitting in `highlightHtmlMatches` (`src/lib/utils/markdown.ts`) with DOM `<template>` parsing and `TreeWalker` text-node traversal skipping `svg`, `math`, `script`, `style`, and `mark`.
+- **CodeQL — `js/clear-text-storage-of-sensitive-data` (#21)**: Removed `requirePasswordAfterSignOut` from the `AuthSnapshot` persisted to `localStorage` in `src/lib/state/auth.svelte.ts`.
+- **CodeQL — `js/file-system-race` (#25, #26 + 3 additional sites)**: Eliminated all TOCTOU `existsSync` + `readFileSync`/`writeFileSync` sequences in `scripts/sync-version.ts` using `ENOENT`-aware reads and atomic temp-file renames.
+
+### Security
+- Hardened HTML escaping (`'`) and replaced polynomial-backtracking SQL detection with linear-time checks in `src/lib/utils/code-highlight.ts`.
+- Replaced `Math.random()` upload IDs with `crypto.randomUUID()` in `src/lib/components/memo/MemoEditor.svelte`.
+- Added Zip Slip symlink entry and path-component validation in `src-tauri/src/service/backup.rs`.
+- Added canonical app-directory boundary checks for `saveToDownloads` and `saveDocument` in `XmemosStoragePlugin.kt`.
+
+### Changed
+- Bumped version from `1.0.8` to `1.0.9` (`versionCode = 1000009`).
+- Added `push` and `pull_request` triggers on `main` to `.github/workflows/codeql.yml`.
+
 ## [1.0.8] - 2026-12-29
 
 ### Fixed

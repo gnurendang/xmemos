@@ -644,13 +644,46 @@ class XmemosStoragePlugin(private val activity: Activity) : Plugin(activity) {
         return XmemosEarlyStartupProvider.resolveAndCacheMediaRoot(activity.applicationContext)
     }
 
+    private fun resolveAllowedSourceFile(rawPath: String): File? {
+        if (rawPath.isBlank()) {
+            return null
+        }
+
+        val candidate = try {
+            File(rawPath).canonicalFile
+        } catch (_: Exception) {
+            return null
+        }
+
+        if (!candidate.exists() || !candidate.isFile) {
+            return null
+        }
+
+        val context: Context = activity.applicationContext
+        val allowedRoots = listOfNotNull(
+            context.filesDir,
+            context.cacheDir,
+            context.getExternalFilesDir(null),
+            context.externalCacheDir,
+            resolveMediaRootDir().first
+        ).mapNotNull { root ->
+            runCatching { root.canonicalFile.path }.getOrNull()
+        }
+
+        val isAllowed = allowedRoots.any { rootPath ->
+            candidate.path == rootPath || candidate.path.startsWith(rootPath + File.separator)
+        }
+
+        return if (isAllowed) candidate else null
+    }
+
     @Command
     fun saveToDownloads(invoke: Invoke) {
         try {
             val args = invoke.parseArgs(SaveToDownloadsArgs::class.java)
-            val srcFile = File(args.sourcePath)
-            if (!srcFile.exists() || !srcFile.isFile) {
-                invoke.reject("Source file does not exist: ${args.sourcePath}")
+            val srcFile = resolveAllowedSourceFile(args.sourcePath)
+            if (srcFile == null) {
+                invoke.reject("Source file is missing or outside allowed app directories")
                 return
             }
 
@@ -864,12 +897,12 @@ class XmemosStoragePlugin(private val activity: Activity) : Plugin(activity) {
     fun saveDocument(invoke: Invoke) {
         try {
             val args = invoke.parseArgs(SaveDocumentArgs::class.java)
-            val sourceFile = File(args.sourcePath)
-            if (!sourceFile.exists() || !sourceFile.isFile) {
-                invoke.reject("Source file does not exist: ${args.sourcePath}")
+            val sourceFile = resolveAllowedSourceFile(args.sourcePath)
+            if (sourceFile == null) {
+                invoke.reject("Source file is missing or outside allowed app directories")
                 return
             }
-            pendingSaveSourcePath = args.sourcePath
+            pendingSaveSourcePath = sourceFile.absolutePath
             val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = args.mimeType

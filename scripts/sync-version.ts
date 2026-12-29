@@ -17,7 +17,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 interface PackageJson {
@@ -31,6 +31,23 @@ interface TauriConf {
 const CHANGELOG_DETAILS_URL = 'https://github.com/xmemos/xmemos/blob/main/CHANGELOG.md';
 const rootDir = process.cwd();
 const mode = process.argv.includes('--sync') ? 'sync' : 'check';
+
+function readFileIfExists(filePath: string): string | null {
+	try {
+		return readFileSync(filePath, 'utf8');
+	} catch (err) {
+		if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+			return null;
+		}
+		throw err;
+	}
+}
+
+function writeFileAtomic(filePath: string, content: string): void {
+	const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+	writeFileSync(tmpPath, content, 'utf8');
+	renameSync(tmpPath, filePath);
+}
 
 function parseSemVer(version: string): { major: number; minor: number; patch: number } {
 	const match = /^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.exec(version.trim());
@@ -57,8 +74,8 @@ function escapeRegExp(value: string): string {
 }
 
 function resolveReleaseDateFromChangelog(changelogPath: string, appVersion: string): string {
-	if (existsSync(changelogPath)) {
-		const changelog = readFileSync(changelogPath, 'utf8');
+	const changelog = readFileIfExists(changelogPath);
+	if (changelog !== null) {
 		const exactPattern = new RegExp(
 			`^##\\s+\\[${escapeRegExp(appVersion)}\\]\\s+-\\s+(\\d{4}-\\d{2}-\\d{2})`,
 			'm'
@@ -119,7 +136,7 @@ function run(): void {
 	} else if (cargoVersionMatch[1] !== appVersion) {
 		if (mode === 'sync') {
 			const updated = cargoContent.replace(/^version\s*=\s*"([^"]+)"/m, `version = "${appVersion}"`);
-			writeFileSync(cargoTomlPath, updated, 'utf8');
+			writeFileAtomic(cargoTomlPath, updated);
 			console.log(`Synced src-tauri/Cargo.toml version -> ${appVersion}`);
 		} else {
 			errors.push(
@@ -129,8 +146,8 @@ function run(): void {
 	}
 
 	// 2b. Validate or sync src-tauri/Cargo.lock root package version (required by `cargo --locked`)
-	if (existsSync(cargoLockPath)) {
-		const lockContent = readFileSync(cargoLockPath, 'utf8');
+	const lockContent = readFileIfExists(cargoLockPath);
+	if (lockContent !== null) {
 		const lockRegex = /(\[\[package\]\]\r?\nname = "xmemos"\r?\nversion = )"([^"]+)"/;
 		const lockMatch = lockRegex.exec(lockContent);
 		if (!lockMatch) {
@@ -138,7 +155,7 @@ function run(): void {
 		} else if (lockMatch[2] !== appVersion) {
 			if (mode === 'sync') {
 				const updated = lockContent.replace(lockRegex, `$1"${appVersion}"`);
-				writeFileSync(cargoLockPath, updated, 'utf8');
+				writeFileAtomic(cargoLockPath, updated);
 				console.log(`Synced src-tauri/Cargo.lock xmemos version -> ${appVersion}`);
 			} else {
 				errors.push(
@@ -149,15 +166,15 @@ function run(): void {
 	}
 
 	// 3. Validate or sync Android tauri.properties if generated
-	if (existsSync(gradlePropsPath)) {
-		const propsContent = readFileSync(gradlePropsPath, 'utf8');
+	const propsContent = readFileIfExists(gradlePropsPath);
+	if (propsContent !== null) {
 		const expectedProps = `tauri.android.versionCode=${versionCode}\ntauri.android.versionName=${appVersion}\n`;
 		if (
 			!propsContent.includes(`tauri.android.versionCode=${versionCode}`) ||
 			!propsContent.includes(`tauri.android.versionName=${appVersion}`)
 		) {
 			if (mode === 'sync') {
-				writeFileSync(gradlePropsPath, expectedProps, 'utf8');
+				writeFileAtomic(gradlePropsPath, expectedProps);
 				console.log(`Synced Android tauri.properties -> ${appVersion} (${versionCode})`);
 			} else {
 				errors.push(
@@ -168,8 +185,8 @@ function run(): void {
 	}
 
 	// 4. Validate or sync Flatpak AppStream metainfo.xml <releases> from package.json + CHANGELOG.md
-	if (existsSync(metainfoPath)) {
-		const metainfoContent = readFileSync(metainfoPath, 'utf8');
+	const metainfoContent = readFileIfExists(metainfoPath);
+	if (metainfoContent !== null) {
 		const releasesRegex = /[ \t]*<releases>[\s\S]*?<\/releases>/;
 		const releasesMatch = releasesRegex.exec(metainfoContent);
 		const expectedBlock = buildExpectedMetainfoReleasesBlock(appVersion, releaseDate);
@@ -179,7 +196,7 @@ function run(): void {
 		} else if (releasesMatch[0] !== expectedBlock) {
 			if (mode === 'sync') {
 				const updated = metainfoContent.replace(releasesRegex, expectedBlock);
-				writeFileSync(metainfoPath, updated, 'utf8');
+				writeFileAtomic(metainfoPath, updated);
 				console.log(
 					`Synced packaging/flatpak/org.xmemos.app.metainfo.xml -> ${appVersion} (${releaseDate})`
 				);
@@ -192,8 +209,8 @@ function run(): void {
 	}
 
 	// 5. Validate or sync About page browser-preview fallback version
-	if (existsSync(aboutPagePath)) {
-		const aboutContent = readFileSync(aboutPagePath, 'utf8');
+	const aboutContent = readFileIfExists(aboutPagePath);
+	if (aboutContent !== null) {
 		const aboutVersionRegex = /info\s*\?\s*`v\$\{info\.appVersion\}`\s*:\s*'v([^']+)'/;
 		const aboutMatch = aboutVersionRegex.exec(aboutContent);
 		if (aboutMatch && aboutMatch[1] !== appVersion) {
@@ -202,7 +219,7 @@ function run(): void {
 					aboutVersionRegex,
 					`info ? \`v\${info.appVersion}\` : 'v${appVersion}'`
 				);
-				writeFileSync(aboutPagePath, updated, 'utf8');
+				writeFileAtomic(aboutPagePath, updated);
 				console.log(`Synced src/routes/settings/about/+page.svelte fallback -> v${appVersion}`);
 			} else {
 				errors.push(

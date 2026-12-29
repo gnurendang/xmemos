@@ -63,16 +63,22 @@ fn test_wal_mode_and_foreign_keys_and_zero_proprietary_tables() {
         .expect("WAL & schema checks");
 }
 
+fn runtime_test_secret(prefix: &str) -> String {
+    format!("{prefix}-{}", uuid::Uuid::new_v4().simple())
+}
+
 #[test]
 fn test_multi_user_bcrypt_and_visibility_matrix() {
     let (_dir, state) = make_test_state();
-    let hash_host = auth::hash_password("hostpass123").expect("hash host");
+    let host_pw = runtime_test_secret("host");
+    let wrong_pw = runtime_test_secret("wrong");
+    let hash_host = auth::hash_password(&host_pw).expect("hash host");
     assert!(
         hash_host.starts_with("$2b$") || hash_host.starts_with("$2a$"),
         "bcrypt hash must be Memos-compatible"
     );
-    assert!(auth::verify_password("hostpass123", &hash_host).expect("verify"));
-    assert!(!auth::verify_password("wrong", &hash_host).expect("verify wrong"));
+    assert!(auth::verify_password(&host_pw, &hash_host).expect("verify"));
+    assert!(!auth::verify_password(&wrong_pw, &hash_host).expect("verify wrong"));
 
     let (host, alice) = state
         .with_memos_db(|conn| {
@@ -95,7 +101,7 @@ fn test_multi_user_bcrypt_and_visibility_matrix() {
                     role: "USER".to_string(),
                     email: "alice@local".to_string(),
                     nickname: "Alice".to_string(),
-                    password_hash: auth::hash_password("alicepass").expect("hash alice"),
+                    password_hash: auth::hash_password(&runtime_test_secret("alice")).expect("hash alice"),
                     avatar_url: String::new(),
                     description: String::new(),
                 },
@@ -192,7 +198,7 @@ fn test_memo_payload_checkbox_toggle_and_fts5_search() {
                     role: "HOST".to_string(),
                     email: String::new(),
                     nickname: "Searcher".to_string(),
-                    password_hash: auth::hash_password("pw1234").expect("pw"),
+                    password_hash: auth::hash_password(&runtime_test_secret("searcher")).expect("pw"),
                     avatar_url: String::new(),
                     description: String::new(),
                 },
@@ -231,7 +237,7 @@ fn test_1_to_1_compatibility_round_trip_mode1_db_and_mode2_bundle_and_rollback()
                     role: "HOST".to_string(),
                     email: "founder@xmemos.org".to_string(),
                     nickname: "Founder".to_string(),
-                    password_hash: auth::hash_password("secret123").expect("pw"),
+                    password_hash: auth::hash_password(&runtime_test_secret("founder")).expect("pw"),
                     avatar_url: String::new(),
                     description: "Offline notes".to_string(),
                 },
@@ -369,7 +375,7 @@ fn test_smart_image_compression_to_webp_and_resize_and_gif_preservation() {
                     role: "HOST".to_string(),
                     email: String::new(),
                     nickname: "Media".to_string(),
-                    password_hash: auth::hash_password("pw1234").expect("pw"),
+                    password_hash: auth::hash_password(&runtime_test_secret("media")).expect("pw"),
                     avatar_url: String::new(),
                     description: String::new(),
                 },
@@ -445,7 +451,7 @@ fn recursive_comment_count_excludes_archived_and_counts_nested_descendants() {
                     role: "HOST".to_string(),
                     email: String::new(),
                     nickname: "Host".to_string(),
-                    password_hash: "hash".to_string(),
+                    password_hash: runtime_test_secret("placeholder-hash"),
                     avatar_url: String::new(),
                     description: String::new(),
                 },

@@ -250,27 +250,55 @@ export function highlightHtmlMatches(html: string, terms: string[]): string {
 		)
 	).sort((a, b) => b.length - a.length);
 
-	if (cleaned.length === 0) return html;
+	if (cleaned.length === 0 || typeof document === 'undefined') return html;
 
 	const pattern = new RegExp(`(${cleaned.map(escapeRegExp).join('|')})`, 'gi');
-	const parts = html.split(/(<[^>]+>)/g);
-	let skipDepth = 0;
+	const template = document.createElement('template');
+	template.innerHTML = html;
 
-	for (let i = 0; i < parts.length; i++) {
-		const part = parts[i] ?? '';
-		if (!part) continue;
-		if (part.startsWith('<')) {
-			const lower = part.toLowerCase();
-			if (/^<(svg|math|script|style)(\s|>)/.test(lower) && !lower.endsWith('/>')) {
-				skipDepth += 1;
-			} else if (/^<\/(svg|math|script|style)>/.test(lower) && skipDepth > 0) {
-				skipDepth -= 1;
+	const walker = document.createTreeWalker(template.content, NodeFilter.SHOW_TEXT);
+	const matches: Text[] = [];
+	let current = walker.nextNode();
+
+	while (current !== null) {
+		const textNode = current as Text;
+		const parent = textNode.parentElement;
+		if (!parent?.closest('svg, math, script, style, mark')) {
+			const value = textNode.nodeValue ?? '';
+			pattern.lastIndex = 0;
+			if (value && pattern.test(value)) {
+				matches.push(textNode);
 			}
-			continue;
 		}
-		if (skipDepth > 0) continue;
-		parts[i] = part.replace(pattern, '<mark class="xm-search-mark">$1</mark>');
+		current = walker.nextNode();
 	}
 
-	return parts.join('');
+	for (const textNode of matches) {
+		const value = textNode.nodeValue ?? '';
+		const fragment = document.createDocumentFragment();
+		let lastIndex = 0;
+		pattern.lastIndex = 0;
+
+		let match: RegExpExecArray | null = pattern.exec(value);
+		while (match !== null) {
+			const matchedText = match[0];
+			if (match.index > lastIndex) {
+				fragment.appendChild(document.createTextNode(value.slice(lastIndex, match.index)));
+			}
+			const mark = document.createElement('mark');
+			mark.className = 'xm-search-mark';
+			mark.textContent = matchedText;
+			fragment.appendChild(mark);
+			lastIndex = match.index + matchedText.length;
+			match = pattern.exec(value);
+		}
+
+		if (lastIndex < value.length) {
+			fragment.appendChild(document.createTextNode(value.slice(lastIndex)));
+		}
+
+		textNode.replaceWith(fragment);
+	}
+
+	return template.innerHTML;
 }

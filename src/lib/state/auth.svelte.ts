@@ -29,7 +29,6 @@ interface AuthSnapshot {
 	hasHost: boolean;
 	disallowUserRegistration: boolean;
 	currentUser: User | null;
-	requirePasswordAfterSignOut: boolean;
 }
 
 function clearAllCachedSnapshots(): void {
@@ -84,9 +83,6 @@ class AuthState {
 			if (typeof snap.disallowUserRegistration === 'boolean') {
 				this.disallowUserRegistration = snap.disallowUserRegistration;
 			}
-			if (typeof snap.requirePasswordAfterSignOut === 'boolean') {
-				this.requirePasswordAfterSignOut = snap.requirePasswordAfterSignOut;
-			}
 			if (snap.currentUser && typeof snap.currentUser.id === 'number') {
 				this.currentUser = snap.currentUser;
 				this.initialized = true;
@@ -107,8 +103,7 @@ class AuthState {
 			const snap: AuthSnapshot = {
 				hasHost: this.hasHost,
 				disallowUserRegistration: this.disallowUserRegistration,
-				currentUser: this.currentUser,
-				requirePasswordAfterSignOut: this.requirePasswordAfterSignOut
+				currentUser: this.currentUser
 			};
 			localStorage.setItem(AUTH_SNAPSHOT_KEY, JSON.stringify(snap));
 		} catch {
