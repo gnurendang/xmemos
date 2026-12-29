@@ -3,6 +3,13 @@
 All notable changes to **Xmemos** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.8] - 2026-12-29
+
+### Fixed
+- **Android Sticky Widget Fixed Creation Timestamp & Title Deduplication (`XmemosStoragePlugin.kt`, `XmemosMemoWidgetProvider.kt`, `MemoActionsSheet.svelte`, `shortcut.ts`, `commands/memo.rs`):** Switched sticky widget badges from frozen relative text (`formatRelativeTime`) to static memo creation date/time using `createdTs` formatted via Android `DateFormat.getMediumDateFormat` + `getTimeFormat` (and `formatFullTimestamp` fallback), deduplicated line 0 from widget preview bodies across JS/Rust/Kotlin, preserved multi-line previews for widgets while flattening only `ShortcutInfoCompat.setLongLabel`, and hid `sticky_widget_body` (`View.GONE`) when preview is blank.
+- **Biometric Unlock Availability & Verification Guardrails (`XmemosStoragePlugin.kt`, `service/auth.rs`, `settings/account/+page.svelte`, `auth.svelte.ts`):** Handled all 7 `BiometricManager` status codes, added `AtomicBoolean`/lifecycle/`try-catch` guards around `BiometricPrompt`, required an active 6-digit PIN before enabling biometrics, auto-disabled biometrics when clearing PIN, and verified live biometric authentication before persisting `biometricEnabled = true`.
+- **Lockout-Proof Account Password Fallback (`commands/auth.rs`, `lib.rs`, `PinLockOverlay.svelte`, `en.ts`, `id.ts`, `es.ts`):** Added rate-limited `auth_verify_password` command and an always-reachable Account Password unlock fallback on `PinLockOverlay` (auto-selected when `!hasPin`), fixed error visibility outside `{#if hasPin}`, handled `{ authenticated: false }` responses explicitly, and fixed `negativeButtonText`.
+
 ## [1.0.7] - 2026-12-08
 
 ### Fixed

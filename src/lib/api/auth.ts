@@ -23,11 +23,14 @@ import type { AuthStatus, User, UserLockConfig } from '#lib/types/user.ts';
 export interface BiometricAvailability {
 	available: boolean;
 	reason?: string | null;
+	statusCode?: number;
 }
 
 export interface BiometricAuthResponse {
 	authenticated: boolean;
 	message?: string | null;
+	errorCode?: number;
+	unavailable?: boolean;
 }
 
 export const authApi = {
@@ -67,6 +70,9 @@ export const authApi = {
 	}): Promise<UserLockConfig> => callIpc<UserLockConfig>('auth_set_lock_config', { payload }),
 
 	verifyPin: (pin: string): Promise<boolean> => callIpc<boolean>('auth_verify_pin', { pin }),
+
+	verifyPassword: (password: string): Promise<boolean> =>
+		callIpc<boolean>('auth_verify_password', { password }),
 
 	checkBiometricAvailable: (): Promise<BiometricAvailability> =>
 		callIpc<BiometricAvailability>('plugin:xmemos-storage|check_biometric_available'),

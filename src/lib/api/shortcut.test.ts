@@ -26,18 +26,25 @@ describe('buildMemoShortcutMeta', () => {
 			'# Project Roadmap\n- [x] Ship Liquid Glass icons\n- [ ] Test desktop shortcuts'
 		);
 		expect(meta.title).toBe('Project Roadmap');
-		expect(meta.preview).toContain('Project Roadmap');
+		expect(meta.preview).not.toContain('Project Roadmap');
+		expect(meta.preview).toContain('Ship Liquid Glass icons');
+		expect(meta.preview).toContain('Test desktop shortcuts');
 		expect(meta.preview.length).toBeLessThanOrEqual(120);
 	});
 
 	it('falls back cleanly on empty content and truncates long titles', () => {
 		expect(buildMemoShortcutMeta('   \n\t  ')).toEqual({
 			title: 'Xmemos Memo',
-			preview: 'Xmemos Memo'
+			preview: ''
+		});
+		expect(buildMemoShortcutMeta('Short note')).toEqual({
+			title: 'Short note',
+			preview: ''
 		});
 		const longMeta = buildMemoShortcutMeta('A'.repeat(80));
 		expect(longMeta.title.length).toBeLessThanOrEqual(48);
 		expect(longMeta.title.endsWith('...')).toBe(true);
+		expect(longMeta.preview).toBe('A'.repeat(80));
 	});
 });
 

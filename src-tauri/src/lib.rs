@@ -430,7 +430,7 @@ pub fn run() {
                                 .flatten()
                         })
                     })
-                    .is_some();
+                    .is_some_and(|p| !p.is_empty());
 
                 let mut opened_sticky_only = false;
 
@@ -621,6 +621,7 @@ pub fn run() {
             commands::auth::auth_switch_account,
             commands::auth::auth_set_lock_config,
             commands::auth::auth_verify_pin,
+            commands::auth::auth_verify_password,
             // Memo
             commands::memo::memo_create,
             commands::memo::memo_list,

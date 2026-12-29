@@ -162,7 +162,7 @@ pub fn set_user_lock_config(
         .optional()?
         .flatten();
 
-    let next_hash = if clear_pin {
+    let next_pin_hash = if clear_pin {
         None
     } else if let Some(new_pin) = pin {
         if new_pin.len() != 6 || !new_pin.bytes().all(|b| b.is_ascii_digit()) {
@@ -176,6 +176,18 @@ pub fn set_user_lock_config(
         existing_hash
     };
 
+    let next_biometric = if clear_pin {
+        false
+    } else {
+        biometric_enabled
+    };
+
+    if next_biometric && next_pin_hash.as_deref().is_none_or(str::is_empty) {
+        return Err(AppError::Validation(
+            "Set a 6-digit PIN before enabling biometric unlock".to_string(),
+        ));
+    }
+
     let now = chrono::Utc::now().timestamp();
     local.execute(
         "INSERT INTO user_lock (user_id, pin_hash, biometric_enabled, require_unlock_on_switch, updated_ts)
@@ -187,8 +199,8 @@ pub fn set_user_lock_config(
            updated_ts = excluded.updated_ts",
         params![
             user_id,
-            next_hash,
-            if biometric_enabled { 1 } else { 0 },
+            next_pin_hash,
+            if next_biometric { 1 } else { 0 },
             if require_unlock_on_switch { 1 } else { 0 },
             now
         ],
@@ -196,8 +208,8 @@ pub fn set_user_lock_config(
 
     Ok(UserLockConfig {
         user_id,
-        has_pin: next_hash.is_some(),
-        biometric_enabled,
+        has_pin: next_pin_hash.as_deref().is_some_and(|p| !p.is_empty()),
+        biometric_enabled: next_biometric,
         require_unlock_on_switch,
     })
 }
@@ -218,5 +230,54 @@ pub fn verify_user_pin(state: &AppState, user_id: i64, pin: &str) -> AppResult<b
     match pin_hash {
         Some(h) => Ok(verify(pin, &h)?),
         None => Ok(false),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_app_state() -> (AppState, std::path::PathBuf) {
+        let base = std::env::temp_dir().join(format!(
+            "xmemos-auth-test-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let state = AppState::initialize(
+            base.join("db"),
+            base.join("media"),
+            base.join("cache"),
+            "test".to_string(),
+        )
+        .expect("initialize temp AppState");
+        (state, base)
+    }
+
+    #[test]
+    fn biometric_without_pin_returns_validation_error() {
+        let (state, base) = temp_app_state();
+        let err = set_user_lock_config(&state, 1, None, false, true, false)
+            .expect_err("biometric without PIN must fail");
+        assert!(matches!(err, AppError::Validation(_)));
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn clear_pin_forces_biometric_disabled() {
+        let (state, base) = temp_app_state();
+        let enabled = set_user_lock_config(&state, 1, Some("123456"), false, true, true)
+            .expect("enable PIN and biometric");
+        assert!(enabled.has_pin);
+        assert!(enabled.biometric_enabled);
+
+        let cleared = set_user_lock_config(&state, 1, None, true, true, true)
+            .expect("clear PIN should succeed and disable biometric");
+        assert!(!cleared.has_pin);
+        assert!(!cleared.biometric_enabled);
+        assert!(cleared.require_unlock_on_switch);
+
+        let persisted = get_user_lock_config(&state, 1).expect("read persisted lock config");
+        assert!(!persisted.has_pin);
+        assert!(!persisted.biometric_enabled);
+        let _ = std::fs::remove_dir_all(base);
     }
 }

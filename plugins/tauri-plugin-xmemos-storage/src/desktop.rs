@@ -257,6 +257,8 @@ impl<R: Runtime> XmemosStorage<R> {
         Ok(BiometricAuthResponse {
             authenticated: false,
             message: Some("BiometricPrompt is only available on Android devices".to_string()),
+            error_code: None,
+            unavailable: true,
         })
     }
 
@@ -264,6 +266,7 @@ impl<R: Runtime> XmemosStorage<R> {
         Ok(BiometricAvailability {
             available: false,
             reason: Some("Desktop environment uses local PIN fallback".to_string()),
+            status_code: None,
         })
     }
 

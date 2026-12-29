@@ -209,22 +209,28 @@ fn cascade_comment_visibility(
 }
 
 
-#[cfg(mobile)]
+#[cfg(any(mobile, test))]
 fn summarize_memo_for_widget(content: &str) -> (String, String) {
     let lines: Vec<&str> = content
         .lines()
         .map(str::trim)
         .filter(|l| !l.is_empty())
         .collect();
-    let first = lines.first().copied().unwrap_or("Xmemos Memo");
+    if lines.is_empty() {
+        return ("Xmemos Memo".to_string(), String::new());
+    }
+    let first = lines[0];
     let title: String = first.chars().take(48).collect();
-    let preview: String = lines.join("\n").chars().take(360).collect();
-    let preview_final = if preview.is_empty() {
-        title.clone()
+    let preview = if lines.len() == 1 {
+        if first.chars().count() > 48 {
+            first.chars().take(360).collect()
+        } else {
+            String::new()
+        }
     } else {
-        preview
+        lines[1..].join("\n").chars().take(360).collect()
     };
-    (title, preview_final)
+    (title, preview)
 }
 
 fn emit_memo_changed(app: &AppHandle, view: &MemoView) {
@@ -259,6 +265,7 @@ fn emit_memo_changed(app: &AppHandle, view: &MemoView) {
             pinned: view.memo.pinned,
             meta: tags_meta,
             badge: None,
+            created_ts: Some(view.memo.created_ts),
             deleted: view.memo.row_status != "NORMAL",
         });
     }
@@ -278,6 +285,7 @@ fn emit_memo_deleted(app: &AppHandle, memo_uid: &str) {
             pinned: false,
             meta: None,
             badge: None,
+            created_ts: None,
             deleted: true,
         });
     }
@@ -818,4 +826,41 @@ pub fn memo_load_draft(state: State<'_, AppState>) -> AppResult<Option<MemoDraft
         )
         .optional()?;
     Ok(row)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::summarize_memo_for_widget;
+
+    #[test]
+    fn summarize_empty_or_whitespace_returns_default_title() {
+        assert_eq!(
+            summarize_memo_for_widget("   \n\t\n  "),
+            ("Xmemos Memo".to_string(), String::new())
+        );
+    }
+
+    #[test]
+    fn summarize_single_short_line_leaves_preview_empty() {
+        assert_eq!(
+            summarize_memo_for_widget("  Buy milk  "),
+            ("Buy milk".to_string(), String::new())
+        );
+    }
+
+    #[test]
+    fn summarize_single_long_line_truncates_title_and_keeps_preview() {
+        let long = "a".repeat(60);
+        let (title, preview) = summarize_memo_for_widget(&long);
+        assert_eq!(title.chars().count(), 48);
+        assert_eq!(preview, long);
+    }
+
+    #[test]
+    fn summarize_multiline_deduplicates_first_line_from_preview() {
+        let content = "Heading\n\nSecond line\nThird line";
+        let (title, preview) = summarize_memo_for_widget(content);
+        assert_eq!(title, "Heading");
+        assert_eq!(preview, "Second line\nThird line");
+    }
 }

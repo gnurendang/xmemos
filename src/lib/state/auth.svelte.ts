@@ -60,6 +60,8 @@ class AuthState {
 	localUsers = $state<User[]>([]);
 	requirePasswordAfterSignOut = $state(false);
 	isLocked = $state(false);
+	biometricAvailable = $state<boolean>(false);
+	biometricUnavailableReason = $state<string | null>(null);
 	private initialLockChecked = false;
 
 	isAuthenticated = $derived(this.currentUser !== null);
@@ -114,6 +116,24 @@ class AuthState {
 		}
 	}
 
+	async checkBiometricStatus(): Promise<boolean> {
+		if (!supportsAndroidBiometric()) {
+			this.biometricAvailable = false;
+			this.biometricUnavailableReason = null;
+			return false;
+		}
+		try {
+			const res = await authApi.checkBiometricAvailable();
+			this.biometricAvailable = Boolean(res.available);
+			this.biometricUnavailableReason = res.available ? null : (res.reason ?? null);
+			return this.biometricAvailable;
+		} catch {
+			this.biometricAvailable = false;
+			this.biometricUnavailableReason = null;
+			return false;
+		}
+	}
+
 	async refresh(): Promise<void> {
 		try {
 			const status = await authApi.getStatus();
@@ -123,9 +143,16 @@ class AuthState {
 			this.lockConfig = status.lockConfig;
 			this.localUsers = status.localUsers;
 			this.requirePasswordAfterSignOut = status.requirePasswordAfterSignOut;
+			const canBiometric =
+				supportsAndroidBiometric() && Boolean(status.lockConfig?.biometricEnabled);
+			if (canBiometric) {
+				await this.checkBiometricStatus();
+			} else {
+				this.biometricAvailable = false;
+				this.biometricUnavailableReason = null;
+			}
 			if (!this.initialLockChecked) {
 				this.initialLockChecked = true;
-				const canBiometric = supportsAndroidBiometric() && Boolean(status.lockConfig?.biometricEnabled);
 				if (status.currentUser && (status.lockConfig?.hasPin || canBiometric)) {
 					this.isLocked = true;
 				}
@@ -138,6 +165,8 @@ class AuthState {
 			this.currentUser = null;
 			this.localUsers = [];
 			this.requirePasswordAfterSignOut = false;
+			this.biometricAvailable = false;
+			this.biometricUnavailableReason = null;
 			clearAllCachedSnapshots();
 			themeState.syncForAccount(null);
 		} finally {
@@ -191,6 +220,9 @@ class AuthState {
 
 	lock(): void {
 		const canBiometric = supportsAndroidBiometric() && Boolean(this.lockConfig?.biometricEnabled);
+		if (canBiometric) {
+			void this.checkBiometricStatus();
+		}
 		if (this.lockConfig?.hasPin || canBiometric) {
 			this.isLocked = true;
 		}

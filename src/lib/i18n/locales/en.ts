@@ -344,7 +344,12 @@ export const en = {
 	'pin.placeholder': '6-digit PIN',
 	'pin.unlock': 'Unlock',
 	'pin.useBiometric': 'Use Biometric',
+	'pin.usePin': 'Use PIN',
+	'pin.usePassword': 'Use Account Password',
+	'pin.passwordPlaceholder': 'Account password',
 	'pin.invalid': 'Invalid PIN',
+	'pin.invalidPassword': 'Invalid password',
+	'pin.biometricUnavailable': 'Biometric unlock is unavailable on this device',
 
 	// Profile
 	'profile.title': 'Profile',
@@ -423,6 +428,9 @@ export const en = {
 	'account.pinActiveBadge': 'PIN Active',
 	'account.lockNow': 'Lock Now',
 	'account.biometric': 'Android BiometricPrompt',
+	'account.biometricRequiresPin': 'Set a 6-digit PIN before enabling biometric unlock',
+	'account.biometricVerifyFailed': 'Biometric verification failed',
+	'account.biometricUnavailablePrefix': 'Biometric unavailable:',
 	'account.requireUnlockSwitch': 'Require Unlock on Account Switch',
 	'account.requirePasswordAfterSignOut': 'Require Password After Sign Out',
 	'account.requirePasswordAfterSignOutSub': 'Require typing your account password when signing back in after signing out',

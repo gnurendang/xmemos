@@ -42,7 +42,7 @@
 	import { toastState } from '#lib/state/toast.svelte.ts';
 	import { stripMarkdownToPlainText } from '#lib/utils/markdown.ts';
 	import { renderMemoShareCardPng } from '#lib/utils/share-card.ts';
-	import { formatRelativeTime } from '#lib/utils/date.ts';
+	import { formatFullTimestamp } from '#lib/utils/date.ts';
 	import { saveBlobWithNativeDialog } from '#lib/utils/download.ts';
 	import {
 		buildMemoShortcutMeta,
@@ -159,7 +159,8 @@
 				tags: req.view.memo.payload.tags ?? [],
 				location: locationLabel,
 				attachmentCount: req.view.resources.length,
-				timestamp: formatRelativeTime(req.view.memo.createdTs)
+				timestamp: formatFullTimestamp(req.view.memo.createdTs),
+				createdTs: req.view.memo.createdTs
 			});
 			if (res.created) {
 				toastState.show(

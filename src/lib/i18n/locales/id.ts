@@ -346,7 +346,12 @@ export const id: Record<TranslationKey, string> = {
 	'pin.placeholder': 'PIN 6 digit',
 	'pin.unlock': 'Buka Kunci',
 	'pin.useBiometric': 'Gunakan Biometrik',
+	'pin.usePin': 'Gunakan PIN',
+	'pin.usePassword': 'Gunakan Kata Sandi Akun',
+	'pin.passwordPlaceholder': 'Kata sandi akun',
 	'pin.invalid': 'PIN tidak valid',
+	'pin.invalidPassword': 'Kata sandi tidak valid',
+	'pin.biometricUnavailable': 'Buka kunci biometrik tidak tersedia di perangkat ini',
 
 	// Profile
 	'profile.title': 'Profil',
@@ -425,6 +430,9 @@ export const id: Record<TranslationKey, string> = {
 	'account.pinActiveBadge': 'PIN Aktif',
 	'account.lockNow': 'Kunci Sekarang',
 	'account.biometric': 'Biometrik Android',
+	'account.biometricRequiresPin': 'Atur PIN 6 digit sebelum mengaktifkan buka kunci biometrik',
+	'account.biometricVerifyFailed': 'Verifikasi biometrik gagal',
+	'account.biometricUnavailablePrefix': 'Biometrik tidak tersedia:',
 	'account.requireUnlockSwitch': 'Wajib Buka Kunci saat Ganti Akun',
 	'account.requirePasswordAfterSignOut': 'Wajib Kata Sandi Setelah Keluar',
 	'account.requirePasswordAfterSignOutSub': 'Wajib mengetik kata sandi akun saat masuk kembali setelah keluar',

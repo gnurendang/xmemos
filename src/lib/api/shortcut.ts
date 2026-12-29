@@ -65,6 +65,7 @@ export interface CreateMemoShortcutPayload {
 	location?: string | null;
 	attachmentCount?: number;
 	timestamp?: string | null;
+	createdTs?: number | null;
 }
 
 export interface CreateMemoShortcutResult {
@@ -176,10 +177,25 @@ export function buildMemoShortcutMeta(content: string): { title: string; preview
 		.map((l) => l.trim())
 		.filter((l) => l.length > 0);
 
-	const firstLine = lines[0] ?? 'Xmemos Memo';
+	if (lines.length === 0) {
+		return { title: 'Xmemos Memo', preview: '' };
+	}
+
+	const firstLine = lines[0];
 	const title = firstLine.length > 48 ? `${firstLine.slice(0, 45).trimEnd()}...` : firstLine;
-	const joined = lines.join('\n');
-	const preview = joined.length > 360 ? `${joined.slice(0, 357).trimEnd()}...` : joined || title;
+
+	if (lines.length === 1) {
+		const preview =
+			firstLine.length > 48
+				? firstLine.length > 360
+					? `${firstLine.slice(0, 357).trimEnd()}...`
+					: firstLine
+				: '';
+		return { title, preview };
+	}
+
+	const body = lines.slice(1).join('\n');
+	const preview = body.length > 360 ? `${body.slice(0, 357).trimEnd()}...` : body;
 	return { title, preview };
 }
 

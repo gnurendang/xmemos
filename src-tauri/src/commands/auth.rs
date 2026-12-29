@@ -315,3 +315,24 @@ pub fn auth_verify_pin(state: State<'_, AppState>, pin: String) -> AppResult<boo
     }
     Ok(ok)
 }
+
+#[tauri::command]
+pub fn auth_verify_password(state: State<'_, AppState>, password: String) -> AppResult<bool> {
+    let current = require_authenticated_user(&state)?;
+    let rate_key = format!("pw:{}", current.id);
+    state.check_auth_rate_limit(&rate_key)?;
+    let record = state
+        .with_memos_db(|conn| user::get_user_with_hash_by_id(conn, current.id))?
+        .ok_or_else(|| AppError::NotFound("Account not found".to_string()))?;
+    let ok = if password.is_empty() || record.password_hash.is_empty() {
+        false
+    } else {
+        verify_password(&password, &record.password_hash).unwrap_or(false)
+    };
+    if ok {
+        state.clear_auth_failures(&rate_key);
+    } else {
+        state.record_auth_failure(&rate_key);
+    }
+    Ok(ok)
+}

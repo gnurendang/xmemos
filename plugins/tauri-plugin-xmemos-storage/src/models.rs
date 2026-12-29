@@ -88,6 +88,10 @@ pub struct BiometricAuthRequest {
 pub struct BiometricAuthResponse {
     pub authenticated: bool,
     pub message: Option<String>,
+    #[serde(default)]
+    pub error_code: Option<i32>,
+    #[serde(default)]
+    pub unavailable: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -95,6 +99,8 @@ pub struct BiometricAuthResponse {
 pub struct BiometricAvailability {
     pub available: bool,
     pub reason: Option<String>,
+    #[serde(default)]
+    pub status_code: Option<i32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -115,6 +121,8 @@ pub struct CreateMemoShortcutRequest {
     pub attachment_count: u32,
     #[serde(default)]
     pub timestamp: Option<String>,
+    #[serde(default)]
+    pub created_ts: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -203,6 +211,8 @@ pub struct SyncMemoWidgetRequest {
     pub badge: Option<String>,
     #[serde(default)]
     pub deleted: bool,
+    #[serde(default)]
+    pub created_ts: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

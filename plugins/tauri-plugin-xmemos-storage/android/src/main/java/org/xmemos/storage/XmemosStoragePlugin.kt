@@ -61,6 +61,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 @InvokeArg
 class NomediaArgs {
@@ -98,6 +99,7 @@ class CreateMemoShortcutArgs {
     var location: String? = null
     var attachmentCount: Int = 0
     var timestamp: String? = null
+    var createdTs: Long? = null
 }
 
 @InvokeArg
@@ -109,6 +111,7 @@ class SyncMemoWidgetArgs {
     var meta: String? = null
     var badge: String? = null
     var deleted: Boolean = false
+    var createdTs: Long? = null
 }
 
 @InvokeArg
@@ -473,30 +476,32 @@ class XmemosStoragePlugin(private val activity: Activity) : Plugin(activity) {
                                 metaParts.add("\uD83D\uDCCE ${args.attachmentCount}")
                             }
                             val richMeta = metaParts.joinToString(" · ")
-                            val cleanTs = args.timestamp?.trim().orEmpty()
-                            val richBadge = when {
-                                args.pinned && cleanTs.isNotEmpty() -> "\uD83D\uDCCC $cleanTs"
-                                args.pinned -> "\uD83D\uDCCC Xmemos"
-                                cleanTs.isNotEmpty() -> cleanTs
-                                else -> "Xmemos"
-                            }
+                            val widgetPreview = args.preview.trim().take(360)
+                            val createdTs = args.createdTs?.takeIf { it > 0L }
+                            val richBadge = XmemosMemoWidgetProvider.formatBadgeTimestamp(
+                                context = activity,
+                                createdTs = createdTs,
+                                fallbackTimestamp = args.timestamp,
+                                pinned = args.pinned
+                            )
 
                             XmemosMemoWidgetProvider.savePendingWidgetMemo(
-                                activity,
-                                uid,
-                                cleanTitle.take(48),
-                                longLabel,
-                                richMeta,
-                                richBadge,
-                                safeColor,
-                                args.pinned
+                                context = activity,
+                                memoUid = uid,
+                                title = cleanTitle.take(48),
+                                preview = widgetPreview,
+                                meta = richMeta,
+                                badge = richBadge,
+                                color = safeColor,
+                                pinned = args.pinned,
+                                createdTs = createdTs
                             )
                             val provider = ComponentName(activity, XmemosMemoWidgetProvider::class.java)
                             val previewViews = XmemosMemoWidgetProvider.buildRemoteViews(
                                 context = activity,
                                 memoUid = uid,
                                 title = cleanTitle.take(48),
-                                preview = longLabel,
+                                preview = widgetPreview,
                                 meta = richMeta,
                                 badge = richBadge,
                                 color = safeColor,
@@ -561,7 +566,8 @@ class XmemosStoragePlugin(private val activity: Activity) : Plugin(activity) {
                 pinned = args.pinned,
                 meta = args.meta,
                 badge = args.badge,
-                deleted = args.deleted
+                deleted = args.deleted,
+                createdTs = args.createdTs
             )
             if (!args.deleted) {
                 val savedColor = XmemosMemoWidgetProvider.getSavedMemoColor(activity, uid) ?: "yellow"
@@ -906,46 +912,63 @@ class XmemosStoragePlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    private fun biometricUnavailableReason(status: Int): String = when (status) {
+        BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE -> "No biometric hardware available"
+        BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE -> "Biometric hardware currently unavailable"
+        BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> "No biometrics enrolled on this device"
+        BiometricManager.BIOMETRIC_ERROR_SECURITY_UPDATE_REQUIRED -> "Security update required for biometric authentication"
+        BiometricManager.BIOMETRIC_ERROR_UNSUPPORTED -> "Biometric authentication is not supported on this device"
+        BiometricManager.BIOMETRIC_STATUS_UNKNOWN -> "Biometric status is unknown"
+        else -> "Biometric authentication unavailable (code $status)"
+    }
+
     @Command
     fun checkBiometricAvailable(invoke: Invoke) {
-        val biometricManager = BiometricManager.from(activity)
-        val status = biometricManager.canAuthenticate(
+        val status = BiometricManager.from(activity).canAuthenticate(
             BiometricManager.Authenticators.BIOMETRIC_STRONG or
                 BiometricManager.Authenticators.BIOMETRIC_WEAK
         )
         val ret = JSObject()
-        when (status) {
-            BiometricManager.BIOMETRIC_SUCCESS -> {
-                ret.put("available", true)
-            }
-            BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE -> {
-                ret.put("available", false)
-                ret.put("reason", "No biometric hardware available")
-            }
-            BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE -> {
-                ret.put("available", false)
-                ret.put("reason", "Biometric hardware currently unavailable")
-            }
-            BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> {
-                ret.put("available", false)
-                ret.put("reason", "No biometrics enrolled on this device")
-            }
-            else -> {
-                ret.put("available", false)
-                ret.put("reason", "Biometric authentication unavailable (code $status)")
-            }
+        ret.put("statusCode", status)
+        if (status == BiometricManager.BIOMETRIC_SUCCESS) {
+            ret.put("available", true)
+        } else {
+            ret.put("available", false)
+            ret.put("reason", biometricUnavailableReason(status))
         }
         invoke.resolve(ret)
     }
 
     @Command
     fun authenticateBiometric(invoke: Invoke) {
+        val settled = AtomicBoolean(false)
+        fun settle(
+            authenticated: Boolean,
+            message: String? = null,
+            errorCode: Int? = null,
+            unavailable: Boolean? = null
+        ) {
+            if (!settled.compareAndSet(false, true)) return
+            val ret = JSObject()
+            ret.put("authenticated", authenticated)
+            if (message != null) ret.put("message", message)
+            if (errorCode != null) ret.put("errorCode", errorCode)
+            if (unavailable != null) ret.put("unavailable", unavailable)
+            invoke.resolve(ret)
+        }
+
         val fragmentActivity = activity as? FragmentActivity
         if (fragmentActivity == null) {
-            val ret = JSObject()
-            ret.put("authenticated", false)
-            ret.put("message", "Activity does not support BiometricPrompt")
-            invoke.resolve(ret)
+            settle(false, "Activity does not support BiometricPrompt", -1, true)
+            return
+        }
+
+        // Avoids DEVICE_CREDENTIAL crashes on API 28-29; caller handles PIN/password fallback via negative button.
+        val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
+            BiometricManager.Authenticators.BIOMETRIC_WEAK
+        val status = BiometricManager.from(activity).canAuthenticate(authenticators)
+        if (status != BiometricManager.BIOMETRIC_SUCCESS) {
+            settle(false, biometricUnavailableReason(status), status, true)
             return
         }
 
@@ -953,37 +976,43 @@ class XmemosStoragePlugin(private val activity: Activity) : Plugin(activity) {
         val executor = ContextCompat.getMainExecutor(activity)
 
         activity.runOnUiThread {
-            val callback = object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    val ret = JSObject()
-                    ret.put("authenticated", true)
-                    invoke.resolve(ret)
-                }
-
-                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    val ret = JSObject()
-                    ret.put("authenticated", false)
-                    ret.put("message", errString.toString())
-                    invoke.resolve(ret)
-                }
-
-                override fun onAuthenticationFailed() {
-                    // System prompt remains open for retry until user cancels or locks out.
-                }
+            if (fragmentActivity.isFinishing || fragmentActivity.isDestroyed) {
+                settle(false, "Activity is no longer active", null, false)
+                return@runOnUiThread
             }
 
-            val prompt = BiometricPrompt(fragmentActivity, executor, callback)
-            val promptInfo = BiometricPrompt.PromptInfo.Builder()
-                .setTitle(args.title)
-                .setSubtitle(args.subtitle)
-                .setNegativeButtonText(args.negativeButtonText)
-                .setAllowedAuthenticators(
-                    BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                        BiometricManager.Authenticators.BIOMETRIC_WEAK
-                )
-                .build()
+            try {
+                val callback = object : BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                        settle(true)
+                    }
 
-            prompt.authenticate(promptInfo)
+                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                        val isUnavailable = errorCode == BiometricPrompt.ERROR_NO_BIOMETRICS ||
+                            errorCode == BiometricPrompt.ERROR_HW_NOT_PRESENT ||
+                            errorCode == BiometricPrompt.ERROR_HW_UNAVAILABLE ||
+                            errorCode == BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL ||
+                            errorCode == BiometricPrompt.ERROR_SECURITY_UPDATE_REQUIRED
+                        settle(false, errString.toString(), errorCode, isUnavailable)
+                    }
+
+                    override fun onAuthenticationFailed() {
+                        // System prompt remains open for retry until user cancels or locks out.
+                    }
+                }
+
+                val prompt = BiometricPrompt(fragmentActivity, executor, callback)
+                val promptInfo = BiometricPrompt.PromptInfo.Builder()
+                    .setTitle(args.title)
+                    .setSubtitle(args.subtitle)
+                    .setNegativeButtonText(args.negativeButtonText)
+                    .setAllowedAuthenticators(authenticators)
+                    .build()
+
+                prompt.authenticate(promptInfo)
+            } catch (e: Exception) {
+                settle(false, e.message ?: "Biometric authentication failed", null, true)
+            }
         }
     }
 

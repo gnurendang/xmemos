@@ -346,7 +346,12 @@ export const es: Record<TranslationKey, string> = {
 	'pin.placeholder': 'PIN de 6 dígitos',
 	'pin.unlock': 'Desbloquear',
 	'pin.useBiometric': 'Usar biometría',
+	'pin.usePin': 'Usar PIN',
+	'pin.usePassword': 'Usar contraseña de cuenta',
+	'pin.passwordPlaceholder': 'Contraseña de la cuenta',
 	'pin.invalid': 'PIN no válido',
+	'pin.invalidPassword': 'Contraseña no válida',
+	'pin.biometricUnavailable': 'El desbloqueo biométrico no está disponible en este dispositivo',
 
 	// Profile
 	'profile.title': 'Perfil',
@@ -426,6 +431,9 @@ export const es: Record<TranslationKey, string> = {
 	'account.pinActiveBadge': 'PIN activo',
 	'account.lockNow': 'Bloquear ahora',
 	'account.biometric': 'Biometría de Android',
+	'account.biometricRequiresPin': 'Configura un PIN de 6 dígitos antes de activar el desbloqueo biométrico',
+	'account.biometricVerifyFailed': 'La verificación biométrica falló',
+	'account.biometricUnavailablePrefix': 'Biometría no disponible:',
 	'account.requireUnlockSwitch': 'Pedir desbloqueo al cambiar de cuenta',
 	'account.requirePasswordAfterSignOut': 'Pedir contraseña al cerrar sesión',
 	'account.requirePasswordAfterSignOutSub': 'Exigir la contraseña de la cuenta al volver a iniciar sesión tras cerrarla',

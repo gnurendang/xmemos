@@ -20,6 +20,7 @@
 -->
 
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { Button, List, ListItem, Toggle } from 'konsta/svelte';
 	import { Lock } from 'lucide-svelte';
@@ -45,6 +46,9 @@
 	let newPin = $state('');
 	let confirmNewPin = $state('');
 	let biometricEnabled = $state(authState.lockConfig?.biometricEnabled ?? false);
+	let biometricAvailable = $state(false);
+	let biometricUnavailableReason = $state<string | null>(null);
+	let biometricChecked = $state(false);
 	let requireUnlockOnSwitch = $state(authState.lockConfig?.requireUnlockOnSwitch ?? false);
 	let requirePasswordAfterSignOut = $state(authState.requirePasswordAfterSignOut);
 	let saving = $state(false);
@@ -74,6 +78,20 @@
 		if (authState.lockConfig) {
 			biometricEnabled = authState.lockConfig.biometricEnabled;
 			requireUnlockOnSwitch = authState.lockConfig.requireUnlockOnSwitch;
+		}
+	});
+
+	onMount(async () => {
+		if (!supportsAndroidBiometric()) return;
+		try {
+			const res = await authApi.checkBiometricAvailable();
+			biometricAvailable = Boolean(res.available);
+			biometricUnavailableReason = res.available ? null : (res.reason ?? null);
+		} catch (err) {
+			biometricAvailable = false;
+			biometricUnavailableReason = err instanceof Error ? err.message : null;
+		} finally {
+			biometricChecked = true;
 		}
 	});
 
@@ -170,16 +188,61 @@
 			}
 		}
 
+		const willHavePin = Boolean(cleanPin) || Boolean(authState.lockConfig?.hasPin);
+		if (!clearPin && supportsAndroidBiometric() && biometricEnabled) {
+			if (!willHavePin) {
+				toastState.show(i18n.t('account.biometricRequiresPin'), 'error');
+				biometricEnabled = false;
+				return;
+			}
+			if (!authState.lockConfig?.biometricEnabled) {
+				saving = true;
+				try {
+					const bio = await authApi.checkBiometricAvailable();
+					biometricAvailable = Boolean(bio.available);
+					biometricUnavailableReason = bio.available ? null : (bio.reason ?? null);
+					biometricChecked = true;
+					if (!bio.available) {
+						toastState.show(bio.reason || i18n.t('pin.biometricUnavailable'), 'error');
+						biometricEnabled = false;
+						return;
+					}
+					const res = await authApi.authenticateBiometric({
+						title: i18n.t('account.biometric'),
+						subtitle: authState.currentUser?.username ? '@' + authState.currentUser.username : '',
+						negativeButtonText: i18n.t('common.cancel')
+					});
+					if (!res.authenticated) {
+						toastState.show(res.message || i18n.t('account.biometricVerifyFailed'), 'error');
+						biometricEnabled = false;
+						return;
+					}
+				} catch (err) {
+					toastState.show(
+						err instanceof Error ? err.message : i18n.t('account.biometricVerifyFailed'),
+						'error'
+					);
+					biometricEnabled = false;
+					return;
+				} finally {
+					saving = false;
+				}
+			}
+		}
+
 		saving = true;
 		try {
 			await authApi.setLockConfig({
 				pin: clearPin ? null : cleanPin || null,
 				clearPin,
-				biometricEnabled: supportsAndroidBiometric() ? biometricEnabled : false,
+				biometricEnabled: clearPin ? false : supportsAndroidBiometric() ? biometricEnabled : false,
 				requireUnlockOnSwitch
 			});
 			newPin = '';
 			confirmNewPin = '';
+			if (clearPin) {
+				biometricEnabled = false;
+			}
 			await authState.refresh();
 			toastState.show(i18n.t(clearPin ? 'account.pinCleared' : 'account.lockUpdated'), 'success');
 		} catch (err) {
@@ -297,13 +360,15 @@
 					<h2 id="lock-settings-heading" class="text-sm font-bold xm-text-primary">
 						{i18n.t('account.lockTitle')}
 					</h2>
-					{#if authState.lockConfig?.hasPin}
+					{#if authState.lockConfig?.hasPin || (supportsAndroidBiometric() && authState.lockConfig?.biometricEnabled)}
 						<div class="flex items-center gap-2">
-							<span
-								class="rounded-full bg-[var(--xm-accent-soft)] px-2.5 py-0.5 text-[11px] font-semibold xm-text-accent"
-							>
-								{i18n.t('account.pinActiveBadge')}
-							</span>
+							{#if authState.lockConfig?.hasPin}
+								<span
+									class="rounded-full bg-[var(--xm-accent-soft)] px-2.5 py-0.5 text-[11px] font-semibold xm-text-accent"
+								>
+									{i18n.t('account.pinActiveBadge')}
+								</span>
+							{/if}
 							<button
 								type="button"
 								class="rounded-full border border-[var(--xm-divider)] px-2.5 py-0.5 text-[11px] font-semibold xm-text-secondary transition-colors hover:bg-[var(--xm-surface-subtle)]"
@@ -377,10 +442,16 @@
 				</div>
 				<List strong inset class="!my-0 !mx-0">
 					{#if supportsAndroidBiometric()}
-						<ListItem title={i18n.t('account.biometric')}>
+						<ListItem
+							title={i18n.t('account.biometric')}
+							subtitle={biometricChecked && !biometricAvailable
+								? `${i18n.t('account.biometricUnavailablePrefix')} ${biometricUnavailableReason ?? i18n.t('pin.biometricUnavailable')}`
+								: undefined}
+						>
 							{#snippet after()}
 								<Toggle
 									checked={biometricEnabled}
+									disabled={!biometricAvailable && !biometricEnabled}
 									onchange={() => (biometricEnabled = !biometricEnabled)}
 								/>
 							{/snippet}

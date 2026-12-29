@@ -32,8 +32,26 @@
 	import { supportsAndroidBiometric } from '#lib/utils/platform.ts';
 
 	let pin = $state('');
+	let password = $state('');
+	let mode = $state<'pin' | 'password'>('pin');
 	let checking = $state(false);
 	let errorMsg = $state('');
+	let biometricDisabledRuntime = $state(false);
+
+	const hasPin = $derived(Boolean(authState.lockConfig?.hasPin));
+	const canTryBiometric = $derived(
+		supportsAndroidBiometric() &&
+			Boolean(authState.lockConfig?.biometricEnabled) &&
+			authState.biometricAvailable &&
+			!biometricDisabledRuntime
+	);
+
+	// Auto-fallback to account password for legacy biometric-only lock configs.
+	$effect(() => {
+		if (!hasPin) {
+			mode = 'password';
+		}
+	});
 
 	function handlePinInput(e: Event): void {
 		const input = e.currentTarget as HTMLInputElement;
@@ -43,6 +61,16 @@
 		}
 		pin = clean;
 		if (errorMsg) errorMsg = '';
+	}
+
+	function handlePasswordInput(e: Event): void {
+		password = (e.currentTarget as HTMLInputElement).value;
+		if (errorMsg) errorMsg = '';
+	}
+
+	function toggleMode(): void {
+		mode = mode === 'pin' ? 'password' : 'pin';
+		errorMsg = '';
 	}
 
 	async function unlockWithPin(e?: SubmitEvent): Promise<void> {
@@ -61,6 +89,7 @@
 			const ok = await authApi.verifyPin(cleanPin);
 			if (ok) {
 				pin = '';
+				password = '';
 				errorMsg = '';
 				authState.unlock();
 			} else {
@@ -76,21 +105,57 @@
 		}
 	}
 
+	async function unlockWithPassword(e?: SubmitEvent): Promise<void> {
+		e?.preventDefault();
+		if (checking || !password) return;
+		checking = true;
+		errorMsg = '';
+		try {
+			const ok = await authApi.verifyPassword(password);
+			if (ok) {
+				pin = '';
+				password = '';
+				errorMsg = '';
+				authState.unlock();
+			} else {
+				errorMsg = i18n.t('pin.invalidPassword');
+				toastState.show(errorMsg, 'error');
+				password = '';
+			}
+		} catch (err) {
+			errorMsg = err instanceof Error ? err.message : i18n.t('pin.invalidPassword');
+			toastState.show(errorMsg, 'error');
+		} finally {
+			checking = false;
+		}
+	}
+
 	async function unlockWithBiometric(): Promise<void> {
 		if (!supportsAndroidBiometric()) return;
+		errorMsg = '';
 		try {
 			const res = await authApi.authenticateBiometric({
 				title: i18n.t('pin.title'),
 				subtitle: `@${authState.currentUser?.username ?? ''}`,
-				negativeButtonText: i18n.t('pin.placeholder')
+				negativeButtonText: hasPin ? i18n.t('pin.usePin') : i18n.t('pin.usePassword')
 			});
 			if (res.authenticated) {
 				pin = '';
+				password = '';
 				errorMsg = '';
 				authState.unlock();
+			} else {
+				if (res.unavailable) {
+					biometricDisabledRuntime = true;
+					mode = hasPin ? 'pin' : 'password';
+				}
+				errorMsg = res.message || i18n.t('pin.biometricUnavailable');
 			}
 		} catch (err) {
-			toastState.show(err instanceof Error ? err.message : 'Biometric unavailable', 'error');
+			biometricDisabledRuntime = true;
+			mode = hasPin ? 'pin' : 'password';
+			errorMsg = err instanceof Error ? err.message : i18n.t('pin.biometricUnavailable');
+			toastState.show(errorMsg, 'error');
 		}
 	}
 </script>
@@ -114,7 +179,13 @@
 				<p class="mt-0.5 text-xs xm-text-muted">@{authState.currentUser?.username}</p>
 			</div>
 
-			{#if authState.lockConfig?.hasPin}
+			{#if errorMsg}
+				<p class="text-xs font-medium text-[#d70015] dark:text-[#ff453a]" role="alert">
+					{errorMsg}
+				</p>
+			{/if}
+
+			{#if hasPin && mode === 'pin'}
 				<form class="space-y-3" novalidate onsubmit={unlockWithPin}>
 					<label for="pin-lock-input" class="sr-only">{i18n.t('account.pinLabel')}</label>
 					<input
@@ -133,21 +204,45 @@
 						aria-invalid={Boolean(errorMsg)}
 						class="xm-input text-center text-xl tracking-[0.4em] tabular-nums"
 					/>
-					{#if errorMsg}
-						<p class="text-xs font-medium text-[#d70015] dark:text-[#ff453a]" role="alert">
-							{errorMsg}
-						</p>
-					{/if}
 					<Button large rounded type="submit" disabled={checking || pin.length !== PIN_LENGTH}>
+						{i18n.t('pin.unlock')}
+					</Button>
+				</form>
+			{:else}
+				<form class="space-y-3" novalidate onsubmit={unlockWithPassword}>
+					<label for="pw-lock-input" class="sr-only">{i18n.t('pin.passwordPlaceholder')}</label>
+					<input
+						id="pw-lock-input"
+						type="password"
+						enterkeyhint="done"
+						autocomplete="current-password"
+						value={password}
+						oninput={handlePasswordInput}
+						onfocus={(e) => scrollFieldIntoSafeView(e.currentTarget)}
+						placeholder={i18n.t('pin.passwordPlaceholder')}
+						aria-invalid={Boolean(errorMsg)}
+						class="xm-input"
+					/>
+					<Button large rounded type="submit" disabled={checking || !password}>
 						{i18n.t('pin.unlock')}
 					</Button>
 				</form>
 			{/if}
 
-			{#if supportsAndroidBiometric() && authState.lockConfig?.biometricEnabled}
+			{#if canTryBiometric}
 				<Button outline large rounded onclick={unlockWithBiometric}>
 					<Fingerprint class="mr-2 h-5 w-5" aria-hidden="true" /> {i18n.t('pin.useBiometric')}
 				</Button>
+			{/if}
+
+			{#if hasPin}
+				<button
+					type="button"
+					class="text-xs font-medium xm-text-secondary underline-offset-2 transition-colors hover:xm-text-primary hover:underline"
+					onclick={toggleMode}
+				>
+					{mode === 'pin' ? i18n.t('pin.usePassword') : i18n.t('pin.usePin')}
+				</button>
 			{/if}
 		</div>
 	</div>
