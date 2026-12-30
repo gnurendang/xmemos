@@ -61,8 +61,8 @@ jobs:
       SOURCE_DATE_EPOCH: ${{ inputs.source_date_epoch }}
       APP_VERSION: ${{ inputs.app_version }}
       ANDROID_NDK_VERSION: '27.2.12479018'
-      ANDROID_BUILD_TOOLS_VERSION: '35.0.0'
-      ANDROID_PLATFORM_VERSION: 'android-36'
+      ANDROID_BUILD_TOOLS_VERSION: '36.0.0'
+      ANDROID_PLATFORM_VERSION: 'android-37.0'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -106,7 +106,8 @@ jobs:
           packages: >
             platform-tools
             platforms;android-36
-            build-tools;35.0.0
+            platforms;android-37.0
+            build-tools;36.0.0
             ndk;27.2.12479018
 
       - name: Configure Android environment variables
@@ -258,7 +259,7 @@ jobs:
           -dontwarn org.w3c.dom.bootstrap.DOMImplementationRegistry
           PROGUARD_EOF
           fi
-          VERSION_CODE="$(node -e "const [maj,min,pat]=process.env.APP_VERSION.split('.').map(Number); console.log(maj*1000000 + min*1000 + pat);")"
+          VERSION_CODE="$(node -e "const clean = String(process.env.APP_VERSION || '').split('-')[0].split('+')[0]; const [maj,min,pat] = clean.split('.').map(Number); const vc = maj*1000000 + min*1000 + pat; if (!Number.isInteger(vc) || vc <= 0) { console.error('Invalid APP_VERSION:', process.env.APP_VERSION); process.exit(1); } console.log(vc);")"
           echo "ANDROID_VERSION_CODE=${VERSION_CODE}" >> "$GITHUB_ENV"
           if ! grep -q "Xmemos deterministic reproducible APK packaging" src-tauri/gen/android/app/build.gradle.kts 2>/dev/null; then
             cat << GRADLE_EOF >> src-tauri/gen/android/app/build.gradle.kts
@@ -290,7 +291,7 @@ jobs:
               exclude(group = "com.google.firebase")
               exclude(group = "com.google.android.play")
           }
-          tasks.withType<AbstractArchiveTask>().configureEach {
+          tasks.withType<org.gradle.api.tasks.bundling.AbstractArchiveTask>().configureEach {
               isPreserveFileTimestamps = false
               isReproducibleFileOrder = true
           }
@@ -397,11 +398,8 @@ jobs:
           echo "Verified persistent Android signing keystore ready (alias=${SIGN_ALIAS})."
 
       - name: Build, zipalign, and deterministically sign Android APKs
-        env:
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          set -euo pipefail
           mkdir -p dist-release
           SIGN_PASS="${RESOLVED_SIGN_PASS}"
           SIGN_ALIAS="${RESOLVED_SIGN_ALIAS}"
@@ -413,9 +411,9 @@ jobs:
             # Remove prior ABI APK outputs and jniLibs symlinks so each split ABI APK bundles strictly its own native library
             rm -rf src-tauri/gen/android/app/build/outputs/apk src-tauri/gen/android/app/src/main/jniLibs
             if [ "${tauri_target}" = "universal" ]; then
-              pnpm tauri android build --apk
+              pnpm tauri android build --apk --verbose
             else
-              pnpm tauri android build --apk --target "${tauri_target}"
+              pnpm tauri android build --apk --target "${tauri_target}" --verbose
             fi
 
             local raw_apk
@@ -462,16 +460,13 @@ jobs:
 
       - name: Verify 1:1 reproducibility (optional second clean pass)
         if: inputs.verify_reproducibility && (inputs.target_abis == 'all' || inputs.target_abis == 'arm64-v8a')
-        env:
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          set -euo pipefail
           PASS1_APK="dist-release/Xmemos-v${APP_VERSION}-android-arm64-v8a-release.apk"
           HASH1="$(sha256sum "${PASS1_APK}" | awk '{print $1}')"
-          rm -rf build src-tauri/target/aarch64-linux-android/release src-tauri/gen/android/app/build
+          rm -rf build src-tauri/target/aarch64-linux-android/release src-tauri/gen/android/app/build src-tauri/gen/android/app/src/main/jniLibs
           pnpm build
-          pnpm tauri android build --apk --target aarch64
+          pnpm tauri android build --apk --target aarch64 --verbose
           RAW2="$(find src-tauri/gen/android/app/build/outputs/apk -type f \( -name '*release-unsigned.apk' -o -name '*release.apk' \) | sort | head -n 1)"
           zipalign -p -f -v 4 "${RAW2}" "${RUNNER_TEMP}/aligned-pass2.apk"
           apksigner sign \

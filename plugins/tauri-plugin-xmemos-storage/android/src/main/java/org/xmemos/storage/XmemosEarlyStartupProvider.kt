@@ -33,6 +33,7 @@ import java.io.File
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
@@ -49,7 +50,7 @@ import java.util.concurrent.atomic.AtomicReference
 class XmemosEarlyStartupProvider : ContentProvider() {
     companion object {
         @Volatile
-        internal var cachedMediaRoot: Pair<File, Boolean>? = null
+        private var cachedMediaRoot: Pair<File, Boolean>? = null
 
         private val mediaRootFuture = AtomicReference<CompletableFuture<Pair<File, Boolean>>?>(null)
 
@@ -97,11 +98,6 @@ class XmemosEarlyStartupProvider : ContentProvider() {
                 }
             }
         }
-
-        internal fun getCachedMediaRoot(): Pair<File, Boolean>? {
-            cachedMediaRoot?.let { return it }
-            return runCatching { mediaRootFuture.get()?.join() }.getOrNull()
-        }
     }
 
     override fun onCreate(): Boolean {
@@ -121,6 +117,12 @@ class XmemosEarlyStartupProvider : ContentProvider() {
 
         // 1. Official Jetpack WebKit asynchronous background-only WebView startup (Android Developers Dec 2026)
         var webViewStarted = false
+        val webViewDone = AtomicBoolean(false)
+        fun finishWebView() {
+            if (webViewDone.compareAndSet(false, true)) {
+                taskDone()
+            }
+        }
         runCatching {
             val startUpConfig = WebViewStartUpConfig.Builder(startupExecutor)
                 .setShouldRunUiThreadStartUpTasks(false)
@@ -132,17 +134,17 @@ class XmemosEarlyStartupProvider : ContentProvider() {
                 startUpConfig,
                 object : WebViewOutcomeReceiver<WebViewStartUpResult, WebViewStartupException> {
                     override fun onResult(result: WebViewStartUpResult) {
-                        taskDone()
+                        finishWebView()
                     }
 
                     override fun onError(error: WebViewStartupException) {
-                        taskDone()
+                        finishWebView()
                     }
                 }
             )
         }.onFailure {
             if (webViewStarted) {
-                taskDone()
+                finishWebView()
             }
         }
 

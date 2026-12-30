@@ -139,7 +139,11 @@ impl<R: Runtime> XmemosStorage<R> {
             is_dark: bool,
         }
         self.0
-            .run_mobile_plugin::<()>("setStartupTheme", SetStartupThemePayload { is_dark })
+            .run_mobile_plugin::<serde::de::IgnoredAny>(
+                "setStartupTheme",
+                SetStartupThemePayload { is_dark },
+            )
+            .map(|_| ())
             .map_err(Into::into)
     }
 }
