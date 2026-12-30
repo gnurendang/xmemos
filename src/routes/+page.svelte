@@ -22,7 +22,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { Button, Chip } from 'konsta/svelte';
-	import { CornerDownLeft, Search, X } from 'lucide-svelte';
+	import { CornerDownLeft, Plus, Search, X } from 'lucide-svelte';
 
 	import type { MemoView } from '#lib/types/memo.ts';
 	import { i18n, type TranslationKey } from '#lib/i18n/index.svelte.ts';
@@ -153,14 +153,16 @@
 	$effect(() => {
 		return shortcutsState.registerFocusSearch(focusSearchInput);
 	});
+
+	function openCreateEditor(): void {
+		editingMemo = null;
+		editorOpened = true;
+	}
 </script>
 
 <AppShell
 	title="Xmemos"
-	onCompose={() => {
-		editingMemo = null;
-		editorOpened = true;
-	}}
+	onCompose={openCreateEditor}
 	onSelectTag={(t) => {
 		filterState.selectedTag = t;
 	}}
@@ -240,6 +242,32 @@
 	{/snippet}
 
 	<div class="space-y-3">
+		{#if authState.isAuthenticated}
+			<!-- Desktop & Tablet (md+): macOS-style Quick-Compose trigger bar -->
+			<button
+				type="button"
+				onclick={openCreateEditor}
+				aria-label={i18n.t('home.createMemo')}
+				class="glass-surface hidden md:flex w-full items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5 text-left transition-colors hover:border-[var(--xm-accent-border)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--xm-accent)] cursor-pointer"
+			>
+				<span class="min-w-0 truncate text-sm xm-text-muted">
+					{i18n.t('home.quickComposePlaceholder')}
+				</span>
+				<span class="flex shrink-0 items-center gap-2">
+					<span class="inline-flex items-center gap-0.5" aria-hidden="true">
+						<kbd class="xm-kbd">{shortcutsState.modKey}</kbd>
+						<kbd class="xm-kbd">N</kbd>
+					</span>
+					<span
+						class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--xm-accent-btn)] text-white shadow-sm"
+						aria-hidden="true"
+					>
+						<Plus class="h-4 w-4 stroke-[2.5]" />
+					</span>
+				</span>
+			</button>
+		{/if}
+
 		<!-- Mobile & Tablet/iPad (< 1024px): Inline Search Bar + Display Controls (moved to Left Rail on Desktop) -->
 		<div class="flex flex-wrap items-center gap-2 lg:hidden">
 			<div
@@ -266,20 +294,28 @@
 						type="button"
 						title={i18n.t('search.applyEnter')}
 						aria-label={i18n.t('search.applyEnter')}
-						class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--xm-accent-soft)] xm-text-accent transition-opacity hover:opacity-90 active:scale-95"
+						class="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full active:scale-95"
 						onclick={handleSearchSubmit}
 					>
-						<CornerDownLeft class="h-3.5 w-3.5" aria-hidden="true" />
+						<span
+							class="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--xm-accent-soft)] xm-text-accent transition-opacity hover:opacity-90"
+						>
+							<CornerDownLeft class="h-3.5 w-3.5" aria-hidden="true" />
+						</span>
 					</button>
 				{/if}
 				{#if filterState.query.length > 0}
 					<button
 						type="button"
 						aria-label={i18n.t('home.clearSearch')}
-						class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--xm-surface-hover)] xm-text-secondary transition-colors hover:bg-[var(--xm-accent-soft)] hover:text-[var(--xm-accent)]"
+						class="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full"
 						onclick={clearSearchOnly}
 					>
-						<X class="h-3.5 w-3.5" aria-hidden="true" />
+						<span
+							class="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--xm-surface-hover)] xm-text-secondary transition-colors hover:bg-[var(--xm-accent-soft)] hover:text-[var(--xm-accent)]"
+						>
+							<X class="h-3.5 w-3.5" aria-hidden="true" />
+						</span>
 					</button>
 				{/if}
 			</div>
@@ -313,7 +349,7 @@
 						type="button"
 						title={i18n.t('search.removeFilter')}
 						aria-label="{i18n.t('search.removeFilter')}: {term}"
-						class="flex h-4 w-4 items-center justify-center rounded-full transition-colors hover:bg-[var(--xm-accent)]/20"
+						class="-my-2 -mr-2 flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full transition-colors hover:bg-[var(--xm-accent)]/20"
 						onclick={() => filterState.removeSearchTerm(term)}
 					>
 						<X class="h-3 w-3" aria-hidden="true" />

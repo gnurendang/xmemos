@@ -110,7 +110,7 @@
 
 	/* Accent & status foregrounds (all >= 4.5:1 on dark surface) */
 	--xm-accent: #60a5fa;
-	--xm-accent-btn: #0a84ff;
+	--xm-accent-btn: #0066cc;
 	--xm-accent-btn-hover: #0071e3;
 	--xm-accent-soft: rgba(59, 158, 255, 0.18);
 	--xm-accent-border: rgba(96, 165, 250, 0.35);
@@ -191,7 +191,7 @@
 	--k-color-ios-primary-tint: #6366f1;
 	--k-color-ios-primary-shade: #4338ca;
 	--xm-accent: #818cf8;
-	--xm-accent-btn: #6366f1;
+	--xm-accent-btn: #4f46e5;
 	--xm-accent-btn-hover: #4f46e5;
 	--xm-accent-soft: rgba(129, 140, 248, 0.18);
 	--xm-accent-border: rgba(129, 140, 248, 0.36);
@@ -326,7 +326,7 @@
 	--k-color-ios-primary-tint: #ea580c;
 	--k-color-ios-primary-shade: #9a3412;
 	--xm-accent: #fb923c;
-	--xm-accent-btn: #ea580c;
+	--xm-accent-btn: #c2410c;
 	--xm-accent-btn-hover: #c2410c;
 	--xm-accent-soft: rgba(251, 146, 60, 0.18);
 	--xm-accent-border: rgba(251, 146, 60, 0.36);
@@ -371,7 +371,7 @@
 	--k-color-ios-primary-tint: #059669;
 	--k-color-ios-primary-shade: #065f46;
 	--xm-accent: #34d399;
-	--xm-accent-btn: #059669;
+	--xm-accent-btn: #047857;
 	--xm-accent-btn-hover: #047857;
 	--xm-accent-soft: rgba(52, 211, 153, 0.18);
 	--xm-accent-border: rgba(52, 211, 153, 0.36);
@@ -416,7 +416,7 @@
 	--k-color-ios-primary-tint: #0d9488;
 	--k-color-ios-primary-shade: #115e59;
 	--xm-accent: #2dd4bf;
-	--xm-accent-btn: #0d9488;
+	--xm-accent-btn: #0f766e;
 	--xm-accent-btn-hover: #0f766e;
 	--xm-accent-soft: rgba(45, 212, 191, 0.18);
 	--xm-accent-border: rgba(45, 212, 191, 0.36);
@@ -1886,4 +1886,19 @@ input[type='search']::-webkit-search-results-decoration {
 }
 .k-button-fill {
 	color: #ffffff !important;
+}
+
+/* Hide scrollbars on single-row horizontal accessory/formatting toolbars */
+.no-scrollbar {
+	scrollbar-width: none;
+	-ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+	display: none;
+}
+
+@media (min-width: 768px) {
+	.xm-kb-editor-sheet {
+		transition: max-width 180ms cubic-bezier(0.22, 1, 0.36, 1);
+	}
 }

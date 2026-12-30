@@ -236,9 +236,91 @@ function escapeRegExp(raw: string): string {
 	return raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+const SKIP_HIGHLIGHT_TAGS = new Set([
+	'svg',
+	'math',
+	'script',
+	'style',
+	'mark',
+	'textarea',
+	'title'
+]);
+
+const HTML_ENTITY_REGEXP = /&(?:#\d+|#x[0-9a-f]+|[a-z0-9]+);/gi;
+
+function isAsciiAlpha(code: number): boolean {
+	return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+}
+
+function isAsciiWhitespace(code: number): boolean {
+	return code === 9 || code === 10 || code === 12 || code === 13 || code === 32;
+}
+
+function isTagNameTerminator(code: number): boolean {
+	return isAsciiWhitespace(code) || code === 47 || code === 62;
+}
+
+function findRawTextEnd(html: string, start: number, tagName: string): number {
+	const len = html.length;
+	const tagLen = tagName.length;
+	let pos = start;
+
+	while (pos < len) {
+		const lt = html.indexOf('<', pos);
+		if (lt === -1) return len;
+		if (lt + 2 + tagLen < len && html.charCodeAt(lt + 1) === 47) {
+			let matched = true;
+			for (let k = 0; k < tagLen; k += 1) {
+				const ch = html.charCodeAt(lt + 2 + k);
+				const lowerCh = ch >= 65 && ch <= 90 ? ch + 32 : ch;
+				if (lowerCh !== tagName.charCodeAt(k)) {
+					matched = false;
+					break;
+				}
+			}
+			if (matched && isTagNameTerminator(html.charCodeAt(lt + 2 + tagLen))) {
+				return lt;
+			}
+		}
+		pos = lt + 1;
+	}
+
+	return len;
+}
+
+function highlightTextChunk(text: string, pattern: RegExp): string {
+	if (!text) return text;
+	const wrapMatch = (matched: string): string => `<mark class="xm-search-mark">${matched}</mark>`;
+
+	if (!text.includes('&')) {
+		return text.replace(pattern, wrapMatch);
+	}
+
+	let out = '';
+	let lastIndex = 0;
+	HTML_ENTITY_REGEXP.lastIndex = 0;
+
+	let match: RegExpExecArray | null = HTML_ENTITY_REGEXP.exec(text);
+	while (match !== null) {
+		if (match.index > lastIndex) {
+			out += text.slice(lastIndex, match.index).replace(pattern, wrapMatch);
+		}
+		out += match[0];
+		lastIndex = match.index + match[0].length;
+		match = HTML_ENTITY_REGEXP.exec(text);
+	}
+
+	if (lastIndex < text.length) {
+		out += text.slice(lastIndex).replace(pattern, wrapMatch);
+	}
+
+	return out;
+}
+
 /**
  * Safely highlights case-insensitive search term matches inside rendered HTML text nodes ONLY.
- * Never mutates HTML tags, attributes, href URLs, SVG icons, or KaTeX <math> nodes.
+ * Pure character-level O(n) HTML5 tokenizer that runs identically in Node (Vitest/SSR) and Browser.
+ * Never mutates HTML tags, attributes, href URLs, comments, entities, SVG icons, or KaTeX <math> nodes.
  */
 export function highlightHtmlMatches(html: string, terms: string[]): string {
 	const cleaned = Array.from(
@@ -250,55 +332,131 @@ export function highlightHtmlMatches(html: string, terms: string[]): string {
 		)
 	).sort((a, b) => b.length - a.length);
 
-	if (cleaned.length === 0 || typeof document === 'undefined') return html;
+	if (cleaned.length === 0 || html.length === 0) return html;
 
 	const pattern = new RegExp(`(${cleaned.map(escapeRegExp).join('|')})`, 'gi');
-	const template = document.createElement('template');
-	template.innerHTML = html;
+	const len = html.length;
+	const skipStack: string[] = [];
+	let out = '';
+	let textStart = 0;
+	let i = 0;
 
-	const walker = document.createTreeWalker(template.content, NodeFilter.SHOW_TEXT);
-	const matches: Text[] = [];
-	let current = walker.nextNode();
+	const flushText = (end: number): void => {
+		if (end <= textStart) return;
+		const chunk = html.slice(textStart, end);
+		out += skipStack.length > 0 ? chunk : highlightTextChunk(chunk, pattern);
+	};
 
-	while (current !== null) {
-		const textNode = current as Text;
-		const parent = textNode.parentElement;
-		if (!parent?.closest('svg, math, script, style, mark')) {
-			const value = textNode.nodeValue ?? '';
-			pattern.lastIndex = 0;
-			if (value && pattern.test(value)) {
-				matches.push(textNode);
+	while (i < len) {
+		const lt = html.indexOf('<', i);
+		if (lt === -1) break;
+		i = lt;
+
+		// HTML comment: <!-- ... --> or abruptly closed <!-- ... --!>
+		if (html.startsWith('<!--', i)) {
+			flushText(i);
+			let j = i + 4;
+			while (j < len) {
+				if (html.charCodeAt(j) === 45 && html.charCodeAt(j + 1) === 45) {
+					if (html.charCodeAt(j + 2) === 62) {
+						j += 3;
+						break;
+					}
+					if (html.charCodeAt(j + 2) === 33 && html.charCodeAt(j + 3) === 62) {
+						j += 4;
+						break;
+					}
+				}
+				j += 1;
+			}
+			out += html.slice(i, j);
+			i = j;
+			textStart = j;
+			continue;
+		}
+
+		// Declaration or processing instruction: <!...> or <?...>
+		const nextCode = html.charCodeAt(i + 1);
+		if (nextCode === 33 || nextCode === 63) {
+			flushText(i);
+			const gt = html.indexOf('>', i + 2);
+			const end = gt === -1 ? len : gt + 1;
+			out += html.slice(i, end);
+			i = end;
+			textStart = end;
+			continue;
+		}
+
+		// Potential opening or closing HTML tag
+		let j = i + 1;
+		const isClosing = html.charCodeAt(j) === 47;
+		if (isClosing) {
+			j += 1;
+		}
+
+		if (!isAsciiAlpha(html.charCodeAt(j))) {
+			i += 1;
+			continue;
+		}
+
+		const nameStart = j;
+		while (j < len && !isTagNameTerminator(html.charCodeAt(j))) {
+			j += 1;
+		}
+		const tagName = html.slice(nameStart, j).toLowerCase();
+
+		// Scan attributes respecting single/double quotes (including '>' inside quotes)
+		let quote = 0;
+		while (j < len) {
+			const ch = html.charCodeAt(j);
+			if (quote !== 0) {
+				if (ch === quote) quote = 0;
+			} else if (ch === 34 || ch === 39) {
+				quote = ch;
+			} else if (ch === 62) {
+				break;
+			}
+			j += 1;
+		}
+
+		if (j >= len) {
+			flushText(i);
+			out += html.slice(i);
+			textStart = len;
+			i = len;
+			break;
+		}
+
+		let selfCloseIdx = j - 1;
+		while (selfCloseIdx >= nameStart && isAsciiWhitespace(html.charCodeAt(selfCloseIdx))) {
+			selfCloseIdx -= 1;
+		}
+		const isSelfClosing = !isClosing && html.charCodeAt(selfCloseIdx) === 47;
+
+		flushText(i);
+		const tagEnd = j + 1;
+		out += html.slice(i, tagEnd);
+		i = tagEnd;
+		textStart = tagEnd;
+
+		if (isClosing) {
+			const stackIdx = skipStack.lastIndexOf(tagName);
+			if (stackIdx !== -1) {
+				skipStack.splice(stackIdx, 1);
+			}
+		} else if (!isSelfClosing && SKIP_HIGHLIGHT_TAGS.has(tagName)) {
+			skipStack.push(tagName);
+			if (tagName === 'script' || tagName === 'style') {
+				const rawEnd = findRawTextEnd(html, i, tagName);
+				if (rawEnd > i) {
+					out += html.slice(i, rawEnd);
+				}
+				i = rawEnd;
+				textStart = rawEnd;
 			}
 		}
-		current = walker.nextNode();
 	}
 
-	for (const textNode of matches) {
-		const value = textNode.nodeValue ?? '';
-		const fragment = document.createDocumentFragment();
-		let lastIndex = 0;
-		pattern.lastIndex = 0;
-
-		let match: RegExpExecArray | null = pattern.exec(value);
-		while (match !== null) {
-			const matchedText = match[0];
-			if (match.index > lastIndex) {
-				fragment.appendChild(document.createTextNode(value.slice(lastIndex, match.index)));
-			}
-			const mark = document.createElement('mark');
-			mark.className = 'xm-search-mark';
-			mark.textContent = matchedText;
-			fragment.appendChild(mark);
-			lastIndex = match.index + matchedText.length;
-			match = pattern.exec(value);
-		}
-
-		if (lastIndex < value.length) {
-			fragment.appendChild(document.createTextNode(value.slice(lastIndex)));
-		}
-
-		textNode.replaceWith(fragment);
-	}
-
-	return template.innerHTML;
+	flushText(len);
+	return out;
 }

@@ -63,6 +63,7 @@
 	import MemoEditor from '#lib/components/memo/MemoEditor.svelte';
 	import DesktopWindowControls from '#lib/components/layout/DesktopWindowControls.svelte';
 	import AppIcon from '#lib/components/ui/AppIcon.svelte';
+	import { keyboardState } from '#lib/utils/keyboard.svelte.ts';
 	import { handleTitlebarMouseDown, isDesktopTauri } from '#lib/utils/platform.ts';
 
 	interface Props {
@@ -456,6 +457,7 @@
 				{#if authState.isAuthenticated}
 					<button
 						type="button"
+						title={`${i18n.t('home.createMemo')} (${shortcutsState.modKey}+N)`}
 						class="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--xm-accent-btn)] px-3.5 text-[13px] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_1px_3px_rgba(0,0,0,0.25)] transition-colors hover:bg-[var(--xm-accent-btn-hover)] active:scale-[0.98] cursor-pointer"
 						onclick={handleSidebarCompose}
 					>
@@ -591,7 +593,7 @@
 	</div>
 
 	<!-- Clean iOS 26 Floating Action Button (mobile only; Tablet/Desktop uses persistent Compose CTA) -->
-	{#if showFab && authState.isAuthenticated && onCompose}
+	{#if showFab && authState.isAuthenticated && onCompose && !keyboardState.open}
 		<Fab
 			aria-label={i18n.t('nav.createMemo')}
 			class="fixed right-4 bottom-[calc(env(safe-area-inset-bottom,0px)+5.75rem)] z-30 !h-13 !w-13 !shadow-lg transition-transform active:scale-95 md:hidden"

@@ -44,7 +44,7 @@
 			rows: [
 				{ labelKey: 'shortcuts.showHelp', keys: [[mod, '/'], ['?']] },
 				{ labelKey: 'shortcuts.focusSearch', keys: [[mod, 'K'], ['/']] },
-				{ labelKey: 'shortcuts.newMemo', keys: [['N'], ['C']] },
+				{ labelKey: 'shortcuts.newMemo', keys: [[mod, 'N'], ['N'], ['C']] },
 				{ labelKey: 'shortcuts.closeModal', keys: [['Esc']] }
 			]
 		},
@@ -76,7 +76,9 @@
 				{ labelKey: 'shortcuts.saveMemo', keys: [[mod, 'Enter']] },
 				{ labelKey: 'shortcuts.togglePreview', keys: [[mod, 'Shift', 'P']] },
 				{ labelKey: 'shortcuts.boldItalicCode', keys: [[mod, 'B'], [mod, 'I'], [mod, 'E']] },
+				{ labelKey: 'shortcuts.link', keys: [[mod, 'K']] },
 				{ labelKey: 'shortcuts.strikethrough', keys: [[mod, 'Shift', 'S']] },
+				{ labelKey: 'shortcuts.undoRedo', keys: [[mod, 'Z'], [mod, 'Shift', 'Z']] },
 				{ labelKey: 'shortcuts.headings', keys: [[mod, alt, '1–3'], [mod, alt, '0']] },
 				{ labelKey: 'shortcuts.codeBlock', keys: [[mod, alt, 'C']] },
 				{ labelKey: 'shortcuts.lists', keys: [[mod, 'Shift', '7–9']] },

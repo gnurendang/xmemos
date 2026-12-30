@@ -375,12 +375,23 @@
 
 		// 3. Ctrl/Cmd+K focuses Search (works even from other inputs, navigates Home if needed)
 		if (mod && !event.altKey && !event.shiftKey && lower === 'k') {
+			if (hasBlockingOverlay()) return;
 			event.preventDefault();
 			clearGoChord();
 			if (!shortcutsState.triggerFocusSearch()) {
 				void goto('/').then(() => {
 					setTimeout(() => shortcutsState.triggerFocusSearch(), 120);
 				});
+			}
+			return;
+		}
+
+		// 3b. Ctrl/Cmd+N creates a New Memo (respecting active overlays and auth state)
+		if (mod && !event.altKey && !event.shiftKey && lower === 'n') {
+			if (hasBlockingOverlay() || !authState.isAuthenticated) return;
+			clearGoChord();
+			if (shortcutsState.triggerCompose()) {
+				event.preventDefault();
 			}
 			return;
 		}

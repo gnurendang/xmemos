@@ -100,6 +100,7 @@ export const en = {
 	'home.memoDeleted': 'Memo deleted',
 	'home.deleteMemoTitle': 'Delete Memo?',
 	'home.deleteMemoMsg': 'This memo will be permanently deleted from your local database.',
+	'home.quickComposePlaceholder': 'Capture a thought, #tag, or checklist...',
 
 	// Memo Card & Options
 	'memo.pinned': 'Pinned',
@@ -173,6 +174,16 @@ export const en = {
 	'editor.setNow': 'Now',
 	'editor.timestampPast': 'Past',
 	'editor.timestampFuture': 'Future',
+	'editor.split': 'Split',
+	'editor.undo': 'Undo',
+	'editor.redo': 'Redo',
+	'editor.strikethrough': 'Strikethrough',
+	'editor.bulletList': 'Bullet List',
+	'editor.orderedList': 'Numbered List',
+	'editor.codeBlock': 'Code Block',
+	'editor.discardTitle': 'Discard unsaved changes?',
+	'editor.discardConfirm': 'Discard',
+	'editor.keepEditing': 'Keep Editing',
 
 	// Explore
 	'explore.title': 'Explore',
@@ -560,6 +571,8 @@ export const en = {
 	'shortcuts.codeBlock': 'Code Block',
 	'shortcuts.lists': 'Numbered / Bullet / Task',
 	'shortcuts.indentList': 'Indent / Outdent Line',
+	'shortcuts.link': 'Insert link',
+	'shortcuts.undoRedo': 'Undo / Redo',
 	'shortcuts.footerHint': 'Press Esc to close or toggle anytime with',
 	'settings.donateTitle': 'Support & Donate',
 	'settings.donateSub': 'Support Xmemos development via Trakteer',

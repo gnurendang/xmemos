@@ -3,6 +3,19 @@
 All notable changes to **Xmemos** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.10] - 2026-12-30
+
+### Fixed
+- **CI Unit Test Failure in `highlightHtmlMatches` (`src/lib/utils/markdown.ts`, `src/lib/utils/utils.test.ts:139,147`):** Replaced the browser-only `typeof document === 'undefined'` `<template>` + `TreeWalker` path with a pure O(n) character-level HTML5 tokenizer (0 regexes matching HTML tags, CodeQL `js/bad-tag-filter` clean) so search-match highlighting runs identically in Node Vitest/SSR and Browser WebViews.
+- **Composer Toolbar Wrapping & Dark-Mode Contrast (`MemoEditor.svelte`, `app.css`):** Consolidated formatting controls into a single-row grouped toolbar (eliminating the orphaned Paperclip row wrap), compacted the desktop footer to 1 row, and used `--xm-accent-btn` for accessible dark-mode primary button and attachment badge contrast.
+
+### Added & Improved
+- **Pure Markdown WYSIWYG Editing Engine (`src/lib/utils/markdown-editor.ts`, `src/lib/utils/markdown-editor.test.ts`):** Extracted a unit-tested, framework-agnostic editor core supporting smart inline wrap/unwrap (`*` vs `**` safe), heading cycling, multi-line list/checklist/blockquote toggling, Enter auto-continue & double-Enter exit, multi-line Tab indent/outdent, smart URL link insertion, cursor-aware active format detection, and bounded 100-step `EditorHistory` undo/redo.
+- **Desktop (macOS HIG) & Android/Mobile (iOS HIG) Composer Overhaul (`MemoEditor.svelte`, `+page.svelte`, `AppShell.svelte`, `+layout.svelte`, `KeyboardShortcutsModal.svelte`):** Added a centered macOS modal with optional Desktop Split View (`Write | Split | Preview`), a Home Quick-Compose trigger bar, native iOS top `Cancel / Title / Save` navigation bar with a 44×44px horizontal keyboard accessory bar on mobile, `Cmd/Ctrl+N` and guarded `Cmd/Ctrl+K` shortcuts, dialog-level `Esc` with an unsaved-changes guard, and full `en`/`id`/`es` i18n parity.
+
+### Changed
+- Bumped version from `1.0.9` to `1.0.10` (`versionCode = 1000010`).
+
 ## [1.0.9] - 2026-12-29
 
 ### Fixed

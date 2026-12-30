@@ -102,6 +102,7 @@ export const es: Record<TranslationKey, string> = {
 	'home.memoDeleted': 'Nota eliminada',
 	'home.deleteMemoTitle': '¿Eliminar nota?',
 	'home.deleteMemoMsg': 'Esta nota se eliminará permanentemente de tu base de datos local.',
+	'home.quickComposePlaceholder': 'Captura una idea, #etiqueta o lista...',
 
 	// Memo Card & Options
 	'memo.pinned': 'Fijada',
@@ -175,6 +176,16 @@ export const es: Record<TranslationKey, string> = {
 	'editor.setNow': 'Ahora',
 	'editor.timestampPast': 'Pasado',
 	'editor.timestampFuture': 'Futuro',
+	'editor.split': 'Dividir',
+	'editor.undo': 'Deshacer',
+	'editor.redo': 'Rehacer',
+	'editor.strikethrough': 'Tachado',
+	'editor.bulletList': 'Lista con viñetas',
+	'editor.orderedList': 'Lista numerada',
+	'editor.codeBlock': 'Bloque de código',
+	'editor.discardTitle': '¿Descartar cambios sin guardar?',
+	'editor.discardConfirm': 'Descartar',
+	'editor.keepEditing': 'Seguir editando',
 
 	// Explore
 	'explore.title': 'Explorar',
@@ -562,6 +573,8 @@ export const es: Record<TranslationKey, string> = {
 	'shortcuts.codeBlock': 'Bloque de código',
 	'shortcuts.lists': 'Numerada / Viñetas / Tareas',
 	'shortcuts.indentList': 'Indentar / Desindentar línea',
+	'shortcuts.link': 'Insertar enlace',
+	'shortcuts.undoRedo': 'Deshacer / Rehacer',
 	'shortcuts.footerHint': 'Pulsa Esc para cerrar o alterna en cualquier momento con',
 	'settings.donateTitle': 'Donar y Apoyar',
 	'settings.donateSub': 'Apoya el desarrollo de Xmemos en Trakteer',

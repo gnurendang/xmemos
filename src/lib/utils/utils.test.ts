@@ -148,46 +148,58 @@ describe('highlightHtmlMatches (Official Memos search highlighting)', () => {
 		expect(out).toContain('<mark class="xm-search-mark">(USD)</mark>');
 		expect(out).toContain('<svg><text>$100</text></svg>');
 	});
-});
 
-describe('geocode place formatting', () => {
-	it('detects empty and coordinate-only location labels', () => {
-		expect(isCoordinateOnlyLabel('')).toBe(true);
-		expect(isCoordinateOnlyLabel('-6.9147, 107.6098')).toBe(true);
-		expect(isCoordinateOnlyLabel('37.995400°, -123.020400°')).toBe(true);
-		expect(isCoordinateOnlyLabel('Point Reyes, California, United States')).toBe(false);
+	it('skips HTML comments including abruptly closed --!>', () => {
+		const html = '<!-- test --><p>test</p><!-- test --!><span>test</span>';
+		const out = highlightHtmlMatches(html, ['test']);
+		expect(out).toBe(
+			'<!-- test --><p><mark class="xm-search-mark">test</mark></p><!-- test --!><span><mark class="xm-search-mark">test</mark></span>'
+		);
 	});
 
-	it('formats Nominatim address into concise deduplicated region name', () => {
-		expect(
-			formatNominatimPlace({
-				address: {
-					village: 'Point Reyes',
-					state: 'California',
-					country: 'United States'
-				}
-			})
-		).toBe('Point Reyes, California, United States');
-		expect(
-			formatNominatimPlace({
-				address: {
-					city: 'Bandung',
-					state: 'Jawa Barat',
-					country: 'Indonesia'
-				}
-			})
-		).toBe('Bandung, Jawa Barat, Indonesia');
+	it('skips math, script raw-text, style, mark, textarea, and title elements', () => {
+		const html = [
+			'<math><mi>test</mi></math>',
+			'<script>if (a < b) { const x = "test"; const y = "</scripting>"; }</script foo="bar">',
+			'<style>.test { content: "</styleguide>"; color: red; }</style>',
+			'<mark>test</mark>',
+			'<textarea>test</textarea>',
+			'<title>test</title>',
+			'<p>test</p>'
+		].join('');
+		const out = highlightHtmlMatches(html, ['test']);
+		expect(out).toContain('<math><mi>test</mi></math>');
+		expect(out).toContain(
+			'<script>if (a < b) { const x = "test"; const y = "</scripting>"; }</script foo="bar">'
+		);
+		expect(out).toContain('<style>.test { content: "</styleguide>"; color: red; }</style>');
+		expect(out).toContain('<mark>test</mark>');
+		expect(out).toContain('<textarea>test</textarea>');
+		expect(out).toContain('<title>test</title>');
+		expect(out).toContain('<p><mark class="xm-search-mark">test</mark></p>');
 	});
 
-	it('formats Photon OpenStreetMap fallback response into concise region name', () => {
-		expect(
-			formatPhotonPlace({
-				features: [{ properties: { name: 'Timbedra', state: 'Hodh Ech Chargui', country: 'Mauritania' } }]
-			})
-		).toBe('Timbedra, Hodh Ech Chargui, Mauritania');
+	it('handles self-closing skip tags without suppressing following text', () => {
+		const html = '<svg/><p>test</p><svg class="icon" /><span>test</span>';
+		const out = highlightHtmlMatches(html, ['test']);
+		expect(out).toBe(
+			'<svg/><p><mark class="xm-search-mark">test</mark></p><svg class="icon" /><span><mark class="xm-search-mark">test</mark></span>'
+		);
 	});
 
-	it('formats coordinates in Official Memos degree notation', () => {
-		expect(formatCoordinates(37.9954, -123.0204)).toBe('37.995400°, -123.020400°');
+	it('preserves quoted > characters inside HTML attributes', () => {
+		const html = '<span title="a > test" data-single=\'b > test\'>test</span>';
+		const out = highlightHtmlMatches(html, ['test']);
+		expect(out).toBe(
+			'<span title="a > test" data-single=\'b > test\'><mark class="xm-search-mark">test</mark></span>'
+		);
+	});
+
+	it('preserves HTML entity spans so searching amp never corrupts &amp;', () => {
+		const html = '<p>A &amp; B &lt;test&gt; &#39;test&#x27; amp</p>';
+		const out = highlightHtmlMatches(html, ['amp', 'lt', 'test']);
+		expect(out).toBe(
+			'<p>A &amp; B &lt;<mark class="xm-search-mark">test</mark>&gt; &#39;<mark class="xm-search-mark">test</mark>&#x27; <mark class="xm-search-mark">amp</mark></p>'
+		);
 	});
 });

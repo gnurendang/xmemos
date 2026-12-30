@@ -102,6 +102,7 @@ export const id: Record<TranslationKey, string> = {
 	'home.memoDeleted': 'Memo dihapus',
 	'home.deleteMemoTitle': 'Hapus Memo?',
 	'home.deleteMemoMsg': 'Memo ini akan dihapus permanen dari database lokal kamu.',
+	'home.quickComposePlaceholder': 'Catat ide, #tag, atau checklist...',
 
 	// Memo Card & Options
 	'memo.pinned': 'Disematkan',
@@ -175,6 +176,16 @@ export const id: Record<TranslationKey, string> = {
 	'editor.setNow': 'Sekarang',
 	'editor.timestampPast': 'Lampau',
 	'editor.timestampFuture': 'Mendatang',
+	'editor.split': 'Pisah',
+	'editor.undo': 'Urungkan',
+	'editor.redo': 'Ulangi',
+	'editor.strikethrough': 'Coret',
+	'editor.bulletList': 'Daftar Poin',
+	'editor.orderedList': 'Daftar Bernomor',
+	'editor.codeBlock': 'Blok Kode',
+	'editor.discardTitle': 'Buang perubahan belum tersimpan?',
+	'editor.discardConfirm': 'Buang',
+	'editor.keepEditing': 'Lanjut Menulis',
 
 	// Explore
 	'explore.title': 'Jelajah',
@@ -562,6 +573,8 @@ export const id: Record<TranslationKey, string> = {
 	'shortcuts.codeBlock': 'Blok Kode',
 	'shortcuts.lists': 'Nomor / Poin / Tugas',
 	'shortcuts.indentList': 'Indentasi / Keluarkan Baris',
+	'shortcuts.link': 'Sisipkan tautan',
+	'shortcuts.undoRedo': 'Urungkan / Ulangi',
 	'shortcuts.footerHint': 'Tekan Esc untuk menutup atau buka kapan saja dengan',
 	'settings.donateTitle': 'Donasi & Dukungan',
 	'settings.donateSub': 'Dukung pengembangan Xmemos melalui Trakteer',

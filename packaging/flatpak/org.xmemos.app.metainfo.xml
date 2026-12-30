@@ -50,7 +50,7 @@
   </description>
   <releases>
     <!-- Auto-synced from package.json and CHANGELOG.md via `pnpm version:sync` -->
-    <release version="1.0.9" date="2026-12-29">
+    <release version="1.0.10" date="2026-12-30">
       <url type="details">https://github.com/xmemos/xmemos/blob/main/CHANGELOG.md</url>
     </release>
   </releases>
