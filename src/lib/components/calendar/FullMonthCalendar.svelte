@@ -299,7 +299,7 @@
 								<button
 									type="button"
 									class="rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums transition-colors {pickerYear === yr
-										? 'bg-[var(--xm-accent)] text-white'
+										? 'bg-[var(--xm-accent-btn)] text-white'
 										: 'bg-[var(--xm-surface-subtle)] xm-text-secondary hover:bg-[var(--xm-surface-hover)]'}"
 									onclick={() => (pickerYear = yr)}
 								>
@@ -318,7 +318,7 @@
 							<button
 								type="button"
 								class="relative flex flex-col items-center justify-center rounded-xl py-2 text-xs font-medium transition-colors {isSelected
-									? 'bg-[var(--xm-accent)] font-semibold text-white'
+									? 'bg-[var(--xm-accent-btn)] font-semibold text-white'
 									: isNowMonth
 										? 'bg-[var(--xm-accent-soft)] font-semibold xm-text-accent'
 										: 'xm-text-primary hover:bg-[var(--xm-surface-hover)]'}"
@@ -411,7 +411,7 @@
 					<div class="flex w-full shrink-0 items-center justify-between gap-1">
 						<span
 							class="inline-flex h-5 min-w-[22px] items-center justify-center rounded-md px-1 text-xs tabular-nums transition-colors {cell.isToday
-								? 'bg-[var(--xm-accent)] font-bold text-white dark:bg-white dark:text-black'
+								? 'bg-[var(--xm-accent-btn)] font-bold text-white dark:bg-white dark:text-black'
 								: isSelected
 									? 'bg-[var(--xm-accent)]/20 font-bold xm-text-accent dark:bg-[var(--xm-accent)]/30 dark:text-white'
 									: cell.inCurrentMonth

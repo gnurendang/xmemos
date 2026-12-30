@@ -284,7 +284,7 @@
 </script>
 
 <div
-	class="space-y-3 rounded-2xl border border-[var(--xm-border)] bg-[var(--xm-surface-subtle)] p-3"
+	class="shrink-0 space-y-3 rounded-2xl border border-[var(--xm-border)] bg-[var(--xm-surface)] p-3"
 >
 	<div class="flex flex-wrap items-center justify-between gap-2">
 		<div class="flex min-w-0 items-center gap-1.5 text-sm font-semibold xm-text-primary">
@@ -297,7 +297,7 @@
 				type="button"
 				disabled={locatingGps}
 				aria-busy={locatingGps}
-				class="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--xm-border)] bg-[var(--xm-surface)] px-3 text-xs font-medium xm-text-primary transition-colors hover:bg-[var(--xm-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--xm-accent)] disabled:cursor-wait disabled:opacity-70 md:min-h-[34px]"
+				class="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--xm-border)] bg-[var(--xm-surface-elevated)] px-3 text-xs font-medium xm-text-primary transition-colors hover:bg-[var(--xm-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--xm-accent)] disabled:cursor-wait disabled:opacity-70 md:min-h-[34px]"
 				onclick={handleUseGps}
 			>
 				{#if locatingGps}
@@ -311,7 +311,7 @@
 			{#if parsedLocation || hasAnyCoordInput || placeholder.trim()}
 				<button
 					type="button"
-					class="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--xm-border)] bg-[var(--xm-surface)] px-3 text-xs font-medium xm-text-secondary transition-colors hover:bg-[var(--xm-surface-hover)] hover:text-red-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--xm-accent)] md:min-h-[34px]"
+					class="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--xm-border)] bg-[var(--xm-surface-elevated)] px-3 text-xs font-medium xm-text-secondary transition-colors hover:bg-[var(--xm-surface-hover)] hover:text-red-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--xm-accent)] md:min-h-[34px]"
 					onclick={() => {
 						cancelPendingReverse();
 						onClear();
@@ -324,7 +324,7 @@
 
 			<button
 				type="button"
-				class="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-xl bg-[var(--xm-accent)] px-3.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--xm-accent)] md:min-h-[34px]"
+				class="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-xl bg-[var(--xm-accent-btn)] px-3.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--xm-accent)] md:min-h-[34px]"
 				onclick={onDone}
 			>
 				<Check class="h-3.5 w-3.5" aria-hidden="true" />
@@ -354,7 +354,7 @@
 				onfocus={() => {
 					if (searchResults.length > 0 || searching) searchOpen = true;
 				}}
-				class="min-h-[44px] w-full rounded-xl border border-[var(--xm-border)] bg-[var(--xm-surface)] py-2 pr-12 pl-9 text-base md:pr-10 xm-text-primary placeholder:xm-text-muted focus:border-[var(--xm-accent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--xm-accent)]/30 md:min-h-[38px] md:text-sm"
+				class="min-h-[44px] w-full rounded-xl border border-[var(--xm-input-border)] bg-[var(--xm-input-bg)] py-2 pr-12 pl-9 text-base md:pr-10 xm-text-primary placeholder:xm-text-muted focus:border-[var(--xm-accent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--xm-accent)]/30 md:min-h-[38px] md:text-sm"
 			/>
 			{#if searchQuery}
 				<button
@@ -370,7 +370,7 @@
 
 		{#if searchOpen}
 			<div
-				class="absolute right-0 left-0 top-full z-30 mt-1.5 max-h-60 overflow-y-auto rounded-xl border border-[var(--xm-border)] bg-[var(--xm-surface)] shadow-lg"
+				class="absolute right-0 left-0 top-full z-30 mt-1.5 max-h-60 overflow-y-auto rounded-xl border border-[var(--xm-border)] bg-[var(--xm-surface-elevated)] shadow-lg"
 			>
 				<div aria-live="polite" class="sr-only">
 					{#if searching}
@@ -454,7 +454,7 @@
 				type="text"
 				placeholder={i18n.t('editor.locationPlaceholder')}
 				bind:value={placeholder}
-				class="min-h-[44px] w-full rounded-xl border border-[var(--xm-border)] bg-[var(--xm-surface)] px-3 py-2 text-base xm-text-primary placeholder:xm-text-muted focus:border-[var(--xm-accent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--xm-accent)]/30 md:min-h-[38px] md:text-sm"
+				class="min-h-[44px] w-full rounded-xl border border-[var(--xm-input-border)] bg-[var(--xm-input-bg)] px-3 py-2 text-base xm-text-primary placeholder:xm-text-muted focus:border-[var(--xm-accent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--xm-accent)]/30 md:min-h-[38px] md:text-sm"
 			/>
 		</div>
 
@@ -472,9 +472,9 @@
 					aria-describedby={coordError ? coordErrorId : undefined}
 					bind:value={latitude}
 					oninput={handleManualCoordInput}
-					class="min-h-[44px] w-full rounded-xl border bg-[var(--xm-surface)] px-3 py-2 text-base xm-text-primary tabular-nums placeholder:xm-text-muted focus:outline-none focus-visible:ring-2 md:min-h-[38px] md:text-sm {coordError
+					class="min-h-[44px] w-full rounded-xl border bg-[var(--xm-input-bg)] px-3 py-2 text-base xm-text-primary tabular-nums placeholder:xm-text-muted focus:outline-none focus-visible:ring-2 md:min-h-[38px] md:text-sm {coordError
 						? 'border-red-500 focus-visible:ring-red-500/30'
-						: 'border-[var(--xm-border)] focus:border-[var(--xm-accent)] focus-visible:ring-[var(--xm-accent)]/30'}"
+						: 'border-[var(--xm-input-border)] focus:border-[var(--xm-accent)] focus-visible:ring-[var(--xm-accent)]/30'}"
 				/>
 			</div>
 			<div>
@@ -490,9 +490,9 @@
 					aria-describedby={coordError ? coordErrorId : undefined}
 					bind:value={longitude}
 					oninput={handleManualCoordInput}
-					class="min-h-[44px] w-full rounded-xl border bg-[var(--xm-surface)] px-3 py-2 text-base xm-text-primary tabular-nums placeholder:xm-text-muted focus:outline-none focus-visible:ring-2 md:min-h-[38px] md:text-sm {coordError
+					class="min-h-[44px] w-full rounded-xl border bg-[var(--xm-input-bg)] px-3 py-2 text-base xm-text-primary tabular-nums placeholder:xm-text-muted focus:outline-none focus-visible:ring-2 md:min-h-[38px] md:text-sm {coordError
 						? 'border-red-500 focus-visible:ring-red-500/30'
-						: 'border-[var(--xm-border)] focus:border-[var(--xm-accent)] focus-visible:ring-[var(--xm-accent)]/30'}"
+						: 'border-[var(--xm-input-border)] focus:border-[var(--xm-accent)] focus-visible:ring-[var(--xm-accent)]/30'}"
 				/>
 			</div>
 		</div>

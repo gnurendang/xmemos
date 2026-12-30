@@ -97,9 +97,9 @@ export function createOfflineVectorTileLayer(
 			const tileOriginX = coords.x * TILE_SIZE;
 			const tileOriginY = coords.y * TILE_SIZE;
 
-			// 1. Ocean fill
+			// 1. Ocean fill (1px bleed prevents subpixel DPR rounding seams)
 			ctx.fillStyle = isDark ? '#111a26' : '#d6e6f5';
-			ctx.fillRect(0, 0, TILE_SIZE, TILE_SIZE);
+			ctx.fillRect(-1, -1, TILE_SIZE + 2, TILE_SIZE + 2);
 
 			// 2. Wrap offset & tile geographic bounds for fast bbox culling
 			const numTiles = Math.pow(2, z);
@@ -220,6 +220,7 @@ export function createOfflineVectorTileLayer(
 		minZoom: 2,
 		maxZoom: 18,
 		zIndex: 1,
+		noWrap: true,
 		updateWhenIdle: true,
 		updateWhenZooming: false,
 		keepBuffer: 1

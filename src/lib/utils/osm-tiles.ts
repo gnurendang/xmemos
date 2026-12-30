@@ -28,9 +28,36 @@ const PRUNE_INTERVAL_PUTS = 25;
 const TRANSPARENT_TILE_DATA_URL =
 	'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
+const TILE_FETCH_TIMEOUT_MS = 8000;
+const CIRCUIT_BREAKER_THRESHOLD = 3;
+
+let cachedCachesRef: CacheStorage | undefined;
+let cachedTileCachePromise: Promise<Cache> | null = null;
+
+function openTileCache(): Promise<Cache> | null {
+	const currentCaches = typeof globalThis !== 'undefined' ? globalThis.caches : undefined;
+	if (!currentCaches || typeof currentCaches.open !== 'function') {
+		return null;
+	}
+	if (cachedCachesRef !== currentCaches) {
+		cachedCachesRef = currentCaches;
+		cachedTileCachePromise = null;
+	}
+	if (!cachedTileCachePromise) {
+		cachedTileCachePromise = currentCaches.open(OSM_TILE_CACHE_NAME).catch((err) => {
+			if (cachedCachesRef === currentCaches) {
+				cachedTileCachePromise = null;
+			}
+			throw err;
+		});
+	}
+	return cachedTileCachePromise;
+}
+
 export interface OsmTileLayerOptions {
 	offlineOnly?: boolean;
 	maxCachedTiles?: number;
+	onOnlineUnavailable?: () => void;
 }
 
 /**
@@ -114,6 +141,11 @@ export function createOfflineOsmTileLayer(
 	const maxCachedTiles = options?.maxCachedTiles ?? DEFAULT_MAX_CACHED_TILES;
 	const activeControllers = new Map<string, AbortController>();
 	let putsSincePrune = 0;
+	let consecutiveFailures = 0;
+
+	const recordTileSuccess = () => {
+		consecutiveFailures = 0;
+	};
 
 	const OfflineOsmTileLayer = leaflet.TileLayer.extend({
 		createTile(coords: LeafletNS.Coords, done: LeafletNS.DoneCallback) {
@@ -138,6 +170,16 @@ export function createOfflineOsmTileLayer(
 			activeControllers.set(tileKey, controller);
 
 			let finished = false;
+			let failureRecorded = false;
+
+			const recordCacheMissFailure = () => {
+				if (failureRecorded) return;
+				failureRecorded = true;
+				consecutiveFailures += 1;
+				if (consecutiveFailures >= CIRCUIT_BREAKER_THRESHOLD) {
+					options?.onOnlineUnavailable?.();
+				}
+			};
 
 			const cleanupController = () => {
 				if (activeControllers.get(tileKey) === controller) {
@@ -168,12 +210,20 @@ export function createOfflineOsmTileLayer(
 					return;
 				}
 				if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+					recordCacheMissFailure();
 					finishFallback();
 					return;
 				}
+				img.crossOrigin = 'anonymous';
 				img.referrerPolicy = 'no-referrer-when-downgrade';
-				img.onload = () => finish();
-				img.onerror = finishFallback;
+				img.onload = () => {
+					recordTileSuccess();
+					finish();
+				};
+				img.onerror = () => {
+					recordCacheMissFailure();
+					finishFallback();
+				};
 				img.src = url;
 			};
 
@@ -185,6 +235,7 @@ export function createOfflineOsmTileLayer(
 				const objUrl = URL.createObjectURL(blob);
 				img.onload = () => {
 					URL.revokeObjectURL(objUrl);
+					recordTileSuccess();
 					finish();
 				};
 				img.onerror = () => {
@@ -194,9 +245,9 @@ export function createOfflineOsmTileLayer(
 				img.src = objUrl;
 			};
 
-			if (typeof caches !== 'undefined' && typeof caches.open === 'function') {
-				void caches
-					.open(OSM_TILE_CACHE_NAME)
+			const cachePromise = openTileCache();
+			if (cachePromise) {
+				void cachePromise
 					.then(async (cache) => {
 						if (controller.signal.aborted) return;
 						const cached = await cache.match(url);
@@ -207,18 +258,24 @@ export function createOfflineOsmTileLayer(
 							return;
 						}
 						if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+							recordCacheMissFailure();
 							finishFallback();
 							return;
 						}
+						const fetchController = new AbortController();
+						const onParentAbort = () => fetchController.abort();
+						controller.signal.addEventListener('abort', onParentAbort, { once: true });
+						const timeoutId = setTimeout(() => fetchController.abort(), TILE_FETCH_TIMEOUT_MS);
 						try {
 							const resp = await fetch(url, {
 								mode: 'cors',
 								cache: 'default',
-								signal: controller.signal,
+								signal: fetchController.signal,
 								referrerPolicy: 'no-referrer-when-downgrade'
 							});
 							if (controller.signal.aborted) return;
 							if (!resp.ok) {
+								recordCacheMissFailure();
 								loadDirectImage();
 								return;
 							}
@@ -236,15 +293,23 @@ export function createOfflineOsmTileLayer(
 							const blob = await resp.blob();
 							loadBlob(blob, loadDirectImage);
 						} catch (err) {
-							if (controller.signal.aborted || isAbortError(err)) {
+							if (controller.signal.aborted) {
 								cleanupController();
 								return;
 							}
+							if (isAbortError(err) && !fetchController.signal.aborted) {
+								cleanupController();
+								return;
+							}
+							recordCacheMissFailure();
 							if (typeof navigator !== 'undefined' && navigator.onLine === false) {
 								finishFallback();
 								return;
 							}
 							loadDirectImage();
+						} finally {
+							clearTimeout(timeoutId);
+							controller.signal.removeEventListener('abort', onParentAbort);
 						}
 					})
 					.catch(() => {
@@ -281,7 +346,9 @@ export function createOfflineOsmTileLayer(
 		opts: LeafletNS.TileLayerOptions
 	) => LeafletNS.TileLayer)(OSM_TILE_URL, {
 		maxZoom: 19,
-		crossOrigin: true,
+		crossOrigin: 'anonymous',
+		noWrap: true,
+		className: 'xm-osm-online-tiles',
 		attribution,
 		zIndex: 2,
 		updateWhenIdle: true,

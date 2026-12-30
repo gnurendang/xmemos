@@ -124,6 +124,9 @@ describe('osm-tiles', () => {
 			expect(capturedOpts?.updateWhenIdle).toBe(true);
 			expect(capturedOpts?.updateWhenZooming).toBe(false);
 			expect(capturedOpts?.keepBuffer).toBe(1);
+			expect(capturedOpts?.noWrap).toBe(true);
+			expect(capturedOpts?.className).toBe('xm-osm-online-tiles');
+			expect(capturedOpts?.crossOrigin).toBe('anonymous');
 
 			const done = vi.fn();
 			const tile = (
@@ -139,6 +142,131 @@ describe('osm-tiles', () => {
 		} finally {
 			fetchSpy.mockRestore();
 			vi.stubGlobal('document', origDocument);
+		}
+	});
+
+	it('fires onOnlineUnavailable after 3 consecutive cache-miss failures and resets on cache hit', async () => {
+		const origDocument = globalThis.document;
+		const origCaches = globalThis.caches;
+		const origUrl = globalThis.URL;
+		const origNavigator = globalThis.navigator;
+
+		const createdImages: Array<{
+			alt: string;
+			decoding: string;
+			crossOrigin: string;
+			referrerPolicy: string;
+			src: string;
+			onload: (() => void) | null;
+			onerror: (() => void) | null;
+			setAttribute: ReturnType<typeof vi.fn>;
+		}> = [];
+
+		vi.stubGlobal('document', {
+			createElement: vi.fn(() => {
+				const img = {
+					alt: '',
+					decoding: '',
+					crossOrigin: '',
+					referrerPolicy: '',
+					src: '',
+					onload: null as (() => void) | null,
+					onerror: null as (() => void) | null,
+					setAttribute: vi.fn()
+				};
+				createdImages.push(img);
+				return img;
+			})
+		});
+
+		const cacheStore = new Map<string, Response>();
+		const mockCache = {
+			match: vi.fn(async (url: string) => cacheStore.get(url)),
+			put: vi.fn(async () => {}),
+			keys: vi.fn(async () => []),
+			delete: vi.fn(async () => false)
+		} as unknown as Cache;
+
+		vi.stubGlobal('caches', {
+			open: vi.fn(async () => mockCache)
+		});
+
+		vi.stubGlobal('URL', {
+			createObjectURL: vi.fn(() => 'blob:mock-tile'),
+			revokeObjectURL: vi.fn()
+		});
+
+		const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('network down'));
+		const onOnlineUnavailable = vi.fn();
+
+		try {
+			const mockLeaflet = {
+				TileLayer: {
+					prototype: { onRemove: vi.fn() },
+					extend(proto: Record<string, unknown>) {
+						return class {
+							on = vi.fn();
+							constructor(_url: string, _opts: LeafletNS.TileLayerOptions) {
+								Object.assign(this, proto);
+							}
+							getTileUrl(coords: LeafletNS.Coords) {
+								return `https://tile.openstreetmap.org/${coords.z}/${coords.x}/${coords.y}.png`;
+							}
+						};
+					}
+				}
+			} as unknown as typeof LeafletNS;
+
+			const layer = createOfflineOsmTileLayer(mockLeaflet, () => false, undefined, {
+				onOnlineUnavailable
+			}) as unknown as {
+				createTile: (c: LeafletNS.Coords, d: LeafletNS.DoneCallback) => HTMLElement;
+			};
+
+			const flushAsync = async () => {
+				await Promise.resolve();
+				await Promise.resolve();
+				await Promise.resolve();
+				await new Promise((r) => setTimeout(r, 0));
+			};
+
+			// First: 2 cache misses fail -> should NOT fire yet
+			layer.createTile({ x: 1, y: 1, z: 2 } as LeafletNS.Coords, vi.fn());
+			await flushAsync();
+			expect(onOnlineUnavailable).not.toHaveBeenCalled();
+
+			layer.createTile({ x: 2, y: 1, z: 2 } as LeafletNS.Coords, vi.fn());
+			await flushAsync();
+			expect(onOnlineUnavailable).not.toHaveBeenCalled();
+
+			// Cache hit resets counter and MUST NOT trigger circuit breaker (even if offline)
+			const cachedUrl = 'https://tile.openstreetmap.org/2/3/1.png';
+			cacheStore.set(cachedUrl, {
+				blob: async () => new Blob(['png'])
+			} as unknown as Response);
+			vi.stubGlobal('navigator', { onLine: false });
+
+			layer.createTile({ x: 3, y: 1, z: 2 } as LeafletNS.Coords, vi.fn());
+			await flushAsync();
+			createdImages[createdImages.length - 1]?.onload?.();
+			expect(onOnlineUnavailable).not.toHaveBeenCalled();
+
+			// Now 3 consecutive cache-miss failures while offline -> MUST fire on 3rd
+			layer.createTile({ x: 4, y: 1, z: 2 } as LeafletNS.Coords, vi.fn());
+			await flushAsync();
+			layer.createTile({ x: 5, y: 1, z: 2 } as LeafletNS.Coords, vi.fn());
+			await flushAsync();
+			expect(onOnlineUnavailable).not.toHaveBeenCalled();
+
+			layer.createTile({ x: 6, y: 1, z: 2 } as LeafletNS.Coords, vi.fn());
+			await flushAsync();
+			expect(onOnlineUnavailable).toHaveBeenCalledTimes(1);
+		} finally {
+			fetchSpy.mockRestore();
+			vi.stubGlobal('document', origDocument);
+			vi.stubGlobal('caches', origCaches);
+			vi.stubGlobal('URL', origUrl);
+			vi.stubGlobal('navigator', origNavigator);
 		}
 	});
 });

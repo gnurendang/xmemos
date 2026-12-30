@@ -79,6 +79,7 @@ class ThemeState {
 	private activeAccountId: number | null = null;
 	private accentSyncSeq = 0;
 	private initialized = false;
+	private lastAppliedNativeDark: boolean | null = null;
 	private mediaQuery: MediaQueryList | null = null;
 	private mediaListener: ((e: MediaQueryListEvent) => void) | null = null;
 
@@ -242,7 +243,10 @@ class ThemeState {
 		root.dataset.glass = this.glass;
 		root.dataset.accent = this.accent;
 		root.style.colorScheme = dark ? 'dark' : 'light';
-		void systemApi.setWindowThemeBg(dark).catch(() => {});
+		if (this.lastAppliedNativeDark !== dark) {
+			this.lastAppliedNativeDark = dark;
+			void systemApi.setWindowThemeBg(dark).catch(() => {});
+		}
 	}
 }
 

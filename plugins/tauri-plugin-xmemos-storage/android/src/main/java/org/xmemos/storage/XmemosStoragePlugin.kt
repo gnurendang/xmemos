@@ -42,6 +42,8 @@ import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
 import android.webkit.WebView
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.ActivityResult
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
@@ -60,6 +62,7 @@ import app.tauri.plugin.Plugin
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.lang.ref.WeakReference
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -135,6 +138,11 @@ class SaveToDownloadsArgs {
     var sourcePath: String = ""
     var filename: String = "file"
     var mimeType: String = "application/octet-stream"
+}
+
+@InvokeArg
+class SetStartupThemeArgs {
+    var isDark: Boolean = false
 }
 
 @TauriPlugin
@@ -383,13 +391,75 @@ class XmemosStoragePlugin(private val activity: Activity) : Plugin(activity) {
     private val isPickingDocument = AtomicBoolean(false)
 
     @Volatile
+    private var activeWebView: WeakReference<WebView>? = null
+    private val backCallbackRegistered = AtomicBoolean(false)
+    private val backEvalInFlight = AtomicBoolean(false)
+
+    @Volatile
     private var pendingShortcutMemoUid: String? = null
 
     override fun load(webView: WebView) {
         super.load(webView)
+        activeWebView = WeakReference(webView)
         XmemosStartupOptimizer.applyOnLoad(activity, webView)
+        val componentActivity = activity as? ComponentActivity
+        if (componentActivity != null && backCallbackRegistered.compareAndSet(false, true)) {
+            componentActivity.onBackPressedDispatcher.addCallback(
+                componentActivity,
+                object : OnBackPressedCallback(true) {
+                    override fun handleOnBackPressed() {
+                        val wv = activeWebView?.get()
+                        if (wv == null) {
+                            isEnabled = false
+                            componentActivity.onBackPressedDispatcher.onBackPressed()
+                            if (!componentActivity.isFinishing && !componentActivity.isDestroyed) {
+                                isEnabled = true
+                            }
+                            return
+                        }
+                        if (!backEvalInFlight.compareAndSet(false, true)) {
+                            return
+                        }
+                        val resetFailsafe = Runnable { backEvalInFlight.set(false) }
+                        wv.postDelayed(resetFailsafe, 500L)
+                        wv.evaluateJavascript(
+                            "(function(){try{return !!(window.__xmHandleAndroidBack && window.__xmHandleAndroidBack());}catch(e){return false;}})()"
+                        ) { raw ->
+                            wv.removeCallbacks(resetFailsafe)
+                            backEvalInFlight.set(false)
+                            if (raw == "true") {
+                                return@evaluateJavascript
+                            } else if (wv.canGoBack()) {
+                                wv.goBack()
+                            } else {
+                                isEnabled = false
+                                componentActivity.onBackPressedDispatcher.onBackPressed()
+                                if (!componentActivity.isFinishing && !componentActivity.isDestroyed) {
+                                    wv.post {
+                                        if (!componentActivity.isFinishing && !componentActivity.isDestroyed) {
+                                            isEnabled = true
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            )
+        }
         extractMemoUidFromIntent(activity.intent)?.let { uid ->
             pendingShortcutMemoUid = uid
+        }
+    }
+
+    @Command
+    fun setStartupTheme(invoke: Invoke) {
+        try {
+            val args = invoke.parseArgs(SetStartupThemeArgs::class.java)
+            XmemosStartupOptimizer.persistThemeDark(activity, args.isDark)
+            invoke.resolve()
+        } catch (e: Exception) {
+            invoke.reject("Failed to persist startup theme: ${e.message}")
         }
     }
 

@@ -60,6 +60,7 @@
 	import { systemApi } from '#lib/api/system.ts';
 	import type { MemoLocation, MemoView, MemoVisibility } from '#lib/types/memo.ts';
 	import type { Resource } from '#lib/types/resource.ts';
+	import { backStack } from '#lib/state/back-stack.svelte.ts';
 	import { confirmDeleteState } from '#lib/state/confirm-delete.svelte.ts';
 	import { memosState } from '#lib/state/memos.svelte.ts';
 	import { shortcutsState } from '#lib/state/shortcuts.svelte.ts';
@@ -170,6 +171,8 @@
 	let uploadValidationError = $state<string | null>(null);
 	let dragActive = $state(false);
 	let saving = $state(false);
+	let closing = $state(false);
+	let discarded = $state(false);
 	let confirmDiscard = $state(false);
 	let selStart = $state(0);
 	let selEnd = $state(0);
@@ -480,6 +483,11 @@
 		};
 	});
 
+	function openLocationPicker(): void {
+		locationPickerOpened = true;
+		textareaEl?.blur();
+	}
+
 	function clearLocation(): void {
 		locationLabel = '';
 		locationLat = '';
@@ -530,23 +538,63 @@
 	}
 
 	function requestClose(): void {
-		if (saving) return;
+		if (saving || closing) return;
 		if (isDirty) {
 			confirmDiscard = true;
 			return;
 		}
 		confirmDiscard = false;
+		closing = true;
 		onClose();
 	}
 
 	async function confirmDiscardAndClose(): Promise<void> {
+		if (saving || closing) return;
+		closing = true;
+		discarded = true;
+		if (draftTimer) {
+			clearTimeout(draftTimer);
+			draftTimer = null;
+		}
 		confirmDiscard = false;
 		if (!editingMemo && !parentMemoId) {
-			await memoApi.saveDraft('', visibility, [], []).catch(() => {});
+			try {
+				await memoApi.saveDraft('', visibility, [], []);
+			} catch {
+				closing = false;
+				discarded = false;
+				return;
+			}
 		}
 		revokeAllPreviewUrls();
 		onClose();
 	}
+
+	// Register in global back-stack so Android Back steps down one layer at a time.
+	$effect(() => {
+		if (!opened) return;
+		return backStack.register({
+			id: 'memo-editor',
+			priority: 60,
+			handle: () => {
+				if (saving || closing) return true;
+				if (confirmDiscard) {
+					confirmDiscard = false;
+					return true;
+				}
+				if (locationPickerOpened) {
+					locationPickerOpened = false;
+					return true;
+				}
+				if (editorTab === 'preview') {
+					editorTab = 'write';
+					return true;
+				}
+				requestClose();
+				return true;
+			}
+		});
+	});
 
 	// Dialog-level Escape keydown listener (yields to Shortcuts cheatsheet and ConfirmDelete modal)
 	$effect(() => {
@@ -573,7 +621,14 @@
 	let draftTimer: ReturnType<typeof setTimeout> | null = null;
 
 	onDestroy(() => {
-		if (draftTimer) clearTimeout(draftTimer);
+		if (draftTimer) {
+			clearTimeout(draftTimer);
+			draftTimer = null;
+			if (!editingMemo && !parentMemoId && !discarded && !saving && content.trim().length > 0) {
+				const resourceIds = attachedResources.map((r) => r.id);
+				void memoApi.saveDraft(content, visibility, resourceIds, []).catch(() => {});
+			}
+		}
 		if (typingHistoryTimer) clearTimeout(typingHistoryTimer);
 		if (previewTimer) clearTimeout(previewTimer);
 		if (selectionRafId !== null && typeof cancelAnimationFrame !== 'undefined') {
@@ -593,6 +648,8 @@
 			previewContent = '';
 			syncDesktopWindowBounds(true);
 			dragActive = false;
+			closing = false;
+			discarded = false;
 			confirmDiscard = false;
 			timestampEditorOpen = false;
 			uploadValidationError = null;
@@ -652,7 +709,7 @@
 					locationLabel = curInitialLocation.placeholder || '';
 					locationLat = String(curInitialLocation.latitude);
 					locationLng = String(curInitialLocation.longitude);
-					locationPickerOpened = true;
+					openLocationPicker();
 					if (isCoordinateOnlyLabel(locationLabel)) {
 						void reverseGeocodeNearestPlace(
 							curInitialLocation.latitude,
@@ -696,7 +753,9 @@
 			}
 
 			queueMicrotask(() => {
-				textareaEl?.focus();
+				if (!locationPickerOpened) {
+					textareaEl?.focus();
+				}
 			});
 		});
 	});
@@ -711,6 +770,7 @@
 		if (draftTimer) clearTimeout(draftTimer);
 		const delay = currentContent.length >= 20_000 ? 1200 : 450;
 		draftTimer = setTimeout(() => {
+			draftTimer = null;
 			void memoApi.saveDraft(currentContent, currentVis, resIds, []).catch(() => {});
 		}, delay);
 	});
@@ -1397,7 +1457,13 @@
 				class="{toolbarBtnBase} {locationPickerOpened || parsedLocation
 					? toolbarBtnActive
 					: toolbarBtnInactive}"
-				onclick={() => (locationPickerOpened = !locationPickerOpened)}
+				onclick={() => {
+					if (locationPickerOpened) {
+						locationPickerOpened = false;
+					} else {
+						openLocationPicker();
+					}
+				}}
 			>
 				<MapPin class="h-4 w-4" aria-hidden="true" />
 			</button>
@@ -1428,7 +1494,7 @@
 	<div
 		id="memo-editor-preview-panel"
 		role="tabpanel"
-		class="min-h-[180px] space-y-3 rounded-2xl border border-[var(--xm-divider)] bg-[var(--xm-surface-subtle)] p-4"
+		class="min-h-[180px] shrink-0 space-y-3 overflow-x-hidden rounded-2xl border border-[var(--xm-divider)] bg-[var(--xm-surface-subtle)] p-4"
 	>
 		{#if !previewContent.trim() && attachedResources.length === 0}
 			<div class="flex min-h-[140px] flex-col items-center justify-center text-center">
@@ -1765,8 +1831,16 @@
 							? 'lg:grid lg:grid-cols-2 lg:gap-4'
 							: ''}"
 					>
-						<div class="flex min-h-0 flex-1 flex-col gap-2.5">
-							<div class="flex min-h-0 flex-1 flex-col">
+						<div
+							class={locationPickerOpened
+								? 'flex shrink-0 flex-col gap-3'
+								: 'flex min-h-0 flex-1 flex-col gap-2.5'}
+						>
+							<div
+								class={locationPickerOpened
+									? 'flex shrink-0 flex-col'
+									: 'flex min-h-0 flex-1 flex-col'}
+							>
 								<label for="memo-editor-textarea" class="sr-only">Memo Markdown content</label>
 								<textarea
 									id="memo-editor-textarea"
@@ -1782,7 +1856,7 @@
 									class="xm-editor-textarea min-h-[180px] w-full flex-1 resize-none border-0 bg-transparent px-4 py-3 xm-text-primary placeholder:text-[var(--xm-text-muted)] md:min-h-[240px] md:rounded-xl md:border md:border-[var(--xm-divider)] md:bg-[var(--xm-surface-subtle)]/35 md:px-4 md:py-3.5"
 								></textarea>
 								<div
-									class="mt-1.5 flex items-center justify-between gap-2 px-0.5 text-[11px] xm-text-muted tabular-nums"
+									class="mt-1.5 flex shrink-0 items-center justify-between gap-2 px-0.5 text-[11px] xm-text-muted tabular-nums"
 								>
 									<span class="truncate">{i18n.t('editor.hint')}</span>
 									<span class="shrink-0">
@@ -1842,7 +1916,7 @@
 									<button
 										type="button"
 										class="flex min-h-[36px] min-w-0 flex-1 items-center gap-1.5 text-left font-medium xm-text-accent cursor-pointer"
-										onclick={() => (locationPickerOpened = true)}
+										onclick={openLocationPicker}
 									>
 										<MapPin class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
 										<span class="truncate">{parsedLocation.placeholder}</span>

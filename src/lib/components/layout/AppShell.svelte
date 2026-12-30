@@ -52,6 +52,7 @@
 
 	import { i18n, type TranslationKey } from '#lib/i18n/index.svelte.ts';
 	import { authState } from '#lib/state/auth.svelte.ts';
+	import { backStack } from '#lib/state/back-stack.svelte.ts';
 	import { desktopLayoutState } from '#lib/state/desktop-layout.svelte.ts';
 	import { feedDisplayState } from '#lib/state/feed-display.svelte.ts';
 	import { filterState } from '#lib/state/filters.svelte.ts';
@@ -145,16 +146,50 @@
 			isDesktopViewport = e.matches;
 		};
 		mql.addEventListener('change', onChange);
+		let prewarmIdleId: number | null = null;
 		let prewarmTimer: ReturnType<typeof setTimeout> | null = null;
 		if (!onCompose) {
-			prewarmTimer = setTimeout(() => {
-				void loadMemoEditor();
-			}, 1500);
+			if ('requestIdleCallback' in window) {
+				prewarmIdleId = window.requestIdleCallback(() => {
+					void loadMemoEditor();
+				}, { timeout: 2500 });
+			} else {
+				prewarmTimer = setTimeout(() => {
+					void loadMemoEditor();
+				}, 2500);
+			}
 		}
 		return () => {
 			mql.removeEventListener('change', onChange);
+			if (prewarmIdleId !== null && 'cancelIdleCallback' in window) {
+				window.cancelIdleCallback(prewarmIdleId);
+			}
 			if (prewarmTimer) clearTimeout(prewarmTimer);
 		};
+	});
+
+	$effect(() => {
+		if (!drawerOpened) return;
+		return backStack.register({
+			id: 'app-shell-drawer',
+			priority: 40,
+			handle: () => {
+				drawerOpened = false;
+				return true;
+			}
+		});
+	});
+
+	$effect(() => {
+		if (!switcherOpened) return;
+		return backStack.register({
+			id: 'account-switcher',
+			priority: 40,
+			handle: () => {
+				switcherOpened = false;
+				return true;
+			}
+		});
 	});
 
 	let currentPath = $derived(page.url.pathname);
@@ -264,7 +299,7 @@
 
 <a
 	href="#main-content"
-	class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:rounded-xl focus:bg-[var(--xm-accent)] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg"
+	class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:rounded-xl focus:bg-[var(--xm-accent-btn)] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg"
 >
 	{i18n.t('nav.skipToContent')}
 </a>

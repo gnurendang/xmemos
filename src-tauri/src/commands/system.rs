@@ -20,6 +20,8 @@
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use tauri::{window::Color, AppHandle, Emitter, Manager, State};
+#[cfg(mobile)]
+use tauri_plugin_xmemos_storage::XmemosStorageExt;
 
 use crate::error::{AppError, AppResult};
 use crate::service::auth::{
@@ -178,6 +180,10 @@ pub fn app_show_main_window(app: AppHandle, state: State<'_, AppState>) -> AppRe
 /// Synchronizes native WebView/Window background color with the active Light/Dark theme.
 #[tauri::command]
 pub fn system_set_window_theme_bg(app: AppHandle, is_dark: bool) -> AppResult<()> {
+    #[cfg(mobile)]
+    {
+        let _ = app.xmemos_storage().set_startup_theme(is_dark);
+    }
     if let Some(window) = app.get_webview_window("main") {
         let color = if is_dark {
             Color(0, 0, 0, 255)

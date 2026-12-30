@@ -169,7 +169,7 @@ jobs:
               item = ET.SubElement(style_el, "item", {"name": name})
               item.text = value
 
-          upsert_color(os.path.join(values_dir, "colors.xml"), "xm_splash_bg", "#F8FAFC")
+          upsert_color(os.path.join(values_dir, "colors.xml"), "xm_splash_bg", "#F2F2F7")
           upsert_color(os.path.join(night_dir, "colors.xml"), "xm_splash_bg", "#000000")
 
           candidates = [

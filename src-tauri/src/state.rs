@@ -89,10 +89,6 @@ impl AppState {
         app_version: String,
     ) -> AppResult<Self> {
         fs::create_dir_all(&db_dir)?;
-        fs::create_dir_all(media_root.join("assets").join("avatars"))?;
-        fs::create_dir_all(media_root.join("backups"))?;
-        fs::create_dir_all(media_root.join("temp"))?;
-        fs::create_dir_all(cache_dir.join("thumbs"))?;
 
         let memos_db_path = db_dir.join("memos_prod.db");
         let local_db_path = db_dir.join("xmemos_local.db");
@@ -147,6 +143,10 @@ impl AppState {
     /// and SQLite PRAGMA optimize) on a background thread after the app window is already interactive.
     pub fn run_background_startup_maintenance(&self) {
         const MAX_THUMBS_CACHE_BYTES: u64 = 48 * 1024 * 1024;
+        // Yield so cold-start Android flash I/O stays 100% dedicated to WebView + first SQLite query
+        std::thread::sleep(std::time::Duration::from_millis(1200));
+
+        let _ = fs::create_dir_all(self.media_root.join("assets").join("avatars"));
         let _ = fs::create_dir_all(self.media_root.join("backups"));
         let _ = fs::create_dir_all(self.media_root.join("temp"));
         let _ = fs::create_dir_all(self.cache_dir.join("thumbs"));
@@ -192,8 +192,6 @@ impl AppState {
             }
         }
 
-        // Yield briefly so Frame-0 frontend auth & memo_list IPC queries never contend on memos_conn
-        std::thread::sleep(std::time::Duration::from_millis(600));
         let _ = crate::service::search::ensure_fts_index_ready(self);
         let _ = self.with_memos_db(|conn| {
             let _ = conn.execute_batch("PRAGMA optimize;");

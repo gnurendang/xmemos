@@ -37,6 +37,7 @@
 	import { memoApi } from '#lib/api/memo.ts';
 	import { systemApi } from '#lib/api/system.ts';
 	import { authState } from '#lib/state/auth.svelte.ts';
+	import { backStack } from '#lib/state/back-stack.svelte.ts';
 	import { memosState } from '#lib/state/memos.svelte.ts';
 	import { tabCacheState } from '#lib/state/tab-cache.svelte.ts';
 	import { confirmDeleteState } from '#lib/state/confirm-delete.svelte.ts';
@@ -67,14 +68,57 @@
 		memosState.hydrateSnapshot(authState.currentUser.id);
 	}
 
-	// Remove inline boot shell synchronously as soon as SvelteKit hydrates
-	if (typeof document !== 'undefined') {
-		document.getElementById('xm-boot-shell')?.remove();
-	}
+	$effect(() => {
+		if (confirmDeleteState.pending === null) return;
+		return backStack.register({
+			id: 'confirm-delete-modal',
+			priority: 100,
+			handle: () => {
+				if (confirmDeleteState.busy) return true;
+				confirmDeleteState.cancel();
+				return true;
+			}
+		});
+	});
+
+	$effect(() => {
+		if (lightboxState.current === null) return;
+		return backStack.register({
+			id: 'image-lightbox',
+			priority: 90,
+			handle: () => {
+				lightboxState.close();
+				return true;
+			}
+		});
+	});
+
+	$effect(() => {
+		if (!memoActionsState.opened) return;
+		return backStack.register({
+			id: 'memo-actions-sheet',
+			priority: 80,
+			handle: () => {
+				memoActionsState.close();
+				return true;
+			}
+		});
+	});
+
+	$effect(() => {
+		if (feedDisplayState.popoverAnchor === null) return;
+		return backStack.register({
+			id: 'feed-display-popover',
+			priority: 80,
+			handle: () => {
+				feedDisplayState.closePopover();
+				return true;
+			}
+		});
+	});
 
 	// Zero-wrapper, zero-snapshot GPU directional slide transition applied transiently to .k-ios-page
 	// (Never wraps {@render children()} in a transformed div, which collapses Konsta <Page> height to 0px!)
-	let pendingSlideDir: NavSlideDirection = 'none';
 	let slideCleanTimer: ReturnType<typeof setTimeout> | null = null;
 
 	onNavigate((navigation) => {
@@ -82,11 +126,9 @@
 		if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
 		const fromPath = navigation.from?.url.pathname ?? '';
 		const toPath = navigation.to?.url.pathname ?? '';
-		pendingSlideDir = resolveNavigationDirection(fromPath, toPath);
+		const dir: NavSlideDirection = resolveNavigationDirection(fromPath, toPath);
 
 		return () => {
-			const dir = pendingSlideDir;
-			pendingSlideDir = 'none';
 			if (dir === 'none' || typeof document === 'undefined') return;
 			if (slideCleanTimer) {
 				clearTimeout(slideCleanTimer);
@@ -119,7 +161,20 @@
 	}
 
 	onMount(() => {
-		document.getElementById('xm-boot-shell')?.remove();
+		window.__xmHandleAndroidBack = () => backStack.handleBackPress();
+
+		let bootRemoveTimer: ReturnType<typeof setTimeout> | null = null;
+		const bootShell = document.getElementById('xm-boot-shell');
+		if (bootShell) {
+			requestAnimationFrame(() => {
+				bootShell.style.opacity = '0';
+				bootRemoveTimer = setTimeout(() => {
+					bootShell.remove();
+					bootRemoveTimer = null;
+				}, 140);
+			});
+		}
+
 		let mainWindowRevealed = false;
 		const revealMainWindow = () => {
 			if (mainWindowRevealed || !isDesktopTauri()) return;
@@ -135,21 +190,21 @@
 		}
 
 		// Preload primary tab JS chunks once idle so switching tabs has 0ms dynamic-import delay
-		const preloadTimer = !isStickyRoute
-			? setTimeout(() => {
-					const runPreload = () => {
-						void preloadCode('/explore').catch(() => {});
-						void preloadCode('/review').catch(() => {});
-						void preloadCode('/resources').catch(() => {});
-						void preloadCode('/settings').catch(() => {});
-					};
-					if ('requestIdleCallback' in window) {
-						window.requestIdleCallback(runPreload, { timeout: 1500 });
-					} else {
-						runPreload();
-					}
-				}, 1200)
-			: null;
+		let preloadIdleId: number | null = null;
+		let preloadTimer: ReturnType<typeof setTimeout> | null = null;
+		if (!isStickyRoute) {
+			const runPreload = () => {
+				void preloadCode('/explore').catch(() => {});
+				void preloadCode('/review').catch(() => {});
+				void preloadCode('/resources').catch(() => {});
+				void preloadCode('/settings').catch(() => {});
+			};
+			if ('requestIdleCallback' in window) {
+				preloadIdleId = window.requestIdleCallback(runPreload, { timeout: 2500 });
+			} else {
+				preloadTimer = setTimeout(runPreload, 2500);
+			}
+		}
 
 		const stopKeyboardSync = initKeyboardViewportSync();
 		let disposed = false;
@@ -282,6 +337,11 @@
 
 		return () => {
 			disposed = true;
+			delete window.__xmHandleAndroidBack;
+			if (bootRemoveTimer) clearTimeout(bootRemoveTimer);
+			if (preloadIdleId !== null && 'cancelIdleCallback' in window) {
+				window.cancelIdleCallback(preloadIdleId);
+			}
 			document.removeEventListener('visibilitychange', handleVisibilityResume);
 			window.removeEventListener('wheel', blockAppPinchWheel);
 			document.removeEventListener('gesturestart', blockAppGesture);

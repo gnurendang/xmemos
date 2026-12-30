@@ -30,6 +30,7 @@ interface AuthSnapshot {
 	hasHost: boolean;
 	disallowUserRegistration: boolean;
 	currentUser: User | null;
+	hasLock?: boolean;
 }
 
 function clearAllCachedSnapshots(): void {
@@ -82,6 +83,9 @@ class AuthState {
 			}
 			if (snap.currentUser && typeof snap.currentUser.id === 'number') {
 				this.currentUser = snap.currentUser;
+				if (snap.hasLock === true) {
+					this.isLocked = true;
+				}
 				this.initialized = true;
 				themeState.syncForAccount(snap.currentUser.id);
 			}
@@ -100,7 +104,8 @@ class AuthState {
 			const snap: AuthSnapshot = {
 				hasHost: this.hasHost,
 				disallowUserRegistration: this.disallowUserRegistration,
-				currentUser: this.currentUser
+				currentUser: this.currentUser,
+				hasLock: Boolean(this.lockConfig?.hasPin)
 			};
 			localStorage.setItem(AUTH_SNAPSHOT_KEY, JSON.stringify(snap));
 		} catch {
@@ -136,35 +141,69 @@ class AuthState {
 			this.lockConfig = status.lockConfig;
 			this.localUsers = status.localUsers;
 			this.requirePasswordAfterSignOut = status.requirePasswordAfterSignOut;
-			if (isAndroid && Boolean(status.lockConfig?.biometricEnabled)) {
-				await this.checkBiometricStatus();
+
+			const shouldProbeBiometric = isAndroid && Boolean(status.lockConfig?.biometricEnabled);
+			if (shouldProbeBiometric) {
+				// Non-blocking: evaluate shouldAutoHealBiometric and biometric-only lock strictly inside .then()
+				void this.checkBiometricStatus().then((bioAvailable) => {
+					if (this.currentUser?.id !== status.currentUser?.id) return;
+					let effectiveConfig = status.lockConfig;
+					if (
+						status.currentUser &&
+						shouldAutoHealBiometric(status.lockConfig, bioAvailable, isAndroid)
+					) {
+						effectiveConfig = status.lockConfig
+							? { ...status.lockConfig, biometricEnabled: false }
+							: null;
+						this.lockConfig = effectiveConfig;
+						authApi
+							.setLockConfig({
+								pin: null,
+								clearPin: false,
+								biometricEnabled: false,
+								requireUnlockOnSwitch: Boolean(status.lockConfig?.requireUnlockOnSwitch)
+							})
+							.catch(() => {});
+					}
+					if (!this.initialLockChecked) {
+						this.initialLockChecked = true;
+						if (
+							Boolean(status.currentUser) &&
+							shouldTriggerAppLock(effectiveConfig, bioAvailable, isAndroid)
+						) {
+							this.isLocked = true;
+						}
+					}
+				});
+				if (!this.initialLockChecked && Boolean(status.currentUser) && Boolean(status.lockConfig?.hasPin)) {
+					this.isLocked = true;
+				}
 			} else {
 				this.biometricAvailable = false;
 				this.biometricUnavailableReason = null;
-			}
-			let effectiveConfig = status.lockConfig;
-			if (
-				status.currentUser &&
-				shouldAutoHealBiometric(status.lockConfig, this.biometricAvailable, isAndroid)
-			) {
-				effectiveConfig = status.lockConfig ? { ...status.lockConfig, biometricEnabled: false } : null;
-				this.lockConfig = effectiveConfig;
-				authApi
-					.setLockConfig({
-						pin: null,
-						clearPin: false,
-						biometricEnabled: false,
-						requireUnlockOnSwitch: Boolean(status.lockConfig?.requireUnlockOnSwitch)
-					})
-					.catch(() => {});
-			}
-			if (!this.initialLockChecked) {
-				this.initialLockChecked = true;
+				let effectiveConfig = status.lockConfig;
 				if (
-					Boolean(status.currentUser) &&
-					shouldTriggerAppLock(effectiveConfig, this.biometricAvailable, isAndroid)
+					status.currentUser &&
+					shouldAutoHealBiometric(status.lockConfig, false, isAndroid)
 				) {
-					this.isLocked = true;
+					effectiveConfig = status.lockConfig
+						? { ...status.lockConfig, biometricEnabled: false }
+						: null;
+					this.lockConfig = effectiveConfig;
+					authApi
+						.setLockConfig({
+							pin: null,
+							clearPin: false,
+							biometricEnabled: false,
+							requireUnlockOnSwitch: Boolean(status.lockConfig?.requireUnlockOnSwitch)
+						})
+						.catch(() => {});
+				}
+				if (!this.initialLockChecked) {
+					this.initialLockChecked = true;
+					this.isLocked =
+						Boolean(status.currentUser) &&
+						shouldTriggerAppLock(effectiveConfig, false, isAndroid);
 				}
 			}
 			this.persistSnapshot();

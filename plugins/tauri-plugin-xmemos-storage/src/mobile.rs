@@ -18,6 +18,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use serde::de::DeserializeOwned;
+use serde::Serialize;
 use tauri::{
     plugin::{PluginApi, PluginHandle},
     AppHandle, Runtime,
@@ -128,6 +129,17 @@ impl<R: Runtime> XmemosStorage<R> {
     pub fn compress_video(&self, req: CompressVideoRequest) -> Result<CompressVideoResponse> {
         self.0
             .run_mobile_plugin("compressVideo", req)
+            .map_err(Into::into)
+    }
+
+    pub fn set_startup_theme(&self, is_dark: bool) -> Result<()> {
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct SetStartupThemePayload {
+            is_dark: bool,
+        }
+        self.0
+            .run_mobile_plugin::<()>("setStartupTheme", SetStartupThemePayload { is_dark })
             .map_err(Into::into)
     }
 }

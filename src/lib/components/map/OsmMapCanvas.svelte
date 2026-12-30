@@ -81,13 +81,18 @@
 	let offlineVectorLayer: LeafletNS.GridLayer | null = null;
 	let tileLayer: LeafletNS.TileLayer | null = null;
 	let currentTileOfflineOnly: boolean | null = null;
+	let autoOfflineFallback = $state(false);
+	const effectiveOfflineOnly = $derived(offlineOnly || autoOfflineFallback);
 	let zoomLevel = $state(2);
 	let hasFittedInitial = false;
+	let lastPinLat: number | null = null;
+	let lastPinLng: number | null = null;
+	let lastWidth = 0;
+	let lastHeight = 0;
 	let resizeObserver: ResizeObserver | null = null;
 	let resizeRafId = 0;
 	let detachPinchGuard: (() => void) | null = null;
 	let destroyed = false;
-	const invalidateTimers: ReturnType<typeof setTimeout>[] = [];
 	let markerZoomTimer: ReturnType<typeof setTimeout> | null = null;
 
 	const controlsPositionClass = $derived(
@@ -229,8 +234,58 @@
 		map?.zoomOut();
 	}
 
+	function applyTileLayerMode(
+		leaflet: typeof LeafletNS,
+		mapInst: LeafletNS.Map,
+		useOffline: boolean
+	): void {
+		if (useOffline) {
+			if (tileLayer) {
+				mapInst.removeLayer(tileLayer);
+				tileLayer = null;
+			}
+			if (!offlineVectorLayer) {
+				offlineVectorLayer = createOfflineVectorTileLayer(leaflet, () => themeState.isDark);
+			}
+			if (!mapInst.hasLayer(offlineVectorLayer)) {
+				offlineVectorLayer.addTo(mapInst);
+			}
+		} else {
+			if (offlineVectorLayer && mapInst.hasLayer(offlineVectorLayer)) {
+				mapInst.removeLayer(offlineVectorLayer);
+			}
+			if (tileLayer) {
+				mapInst.removeLayer(tileLayer);
+				tileLayer = null;
+			}
+			const nextLayer = createOfflineOsmTileLayer(
+				leaflet,
+				() => themeState.isDark,
+				'&copy; OpenStreetMap contributors',
+				{
+					offlineOnly: false,
+					onOnlineUnavailable: () => {
+						autoOfflineFallback = true;
+					}
+				}
+			);
+			nextLayer.addTo(mapInst);
+			tileLayer = nextLayer;
+		}
+		currentTileOfflineOnly = useOffline;
+	}
+
+	function handleOnline(): void {
+		if (!offlineOnly) {
+			autoOfflineFallback = false;
+		}
+	}
+
 	onMount(() => {
 		destroyed = false;
+		lastWidth = 0;
+		lastHeight = 0;
+		window.addEventListener('online', handleOnline);
 
 		void (async () => {
 			const leaflet = await loadLeaflet();
@@ -246,30 +301,24 @@
 				zoom: initialZoom,
 				minZoom: 2,
 				maxZoom: 18,
-				zoomSnap: 0,
+				zoomSnap: 1,
 				zoomDelta: 1,
 				wheelPxPerZoomLevel: 90,
 				zoomControl: false,
 				attributionControl: true,
-				worldCopyJump: true,
+				worldCopyJump: false,
+				maxBounds: [
+					[-85.0511, -180],
+					[85.0511, 180]
+				],
+				maxBoundsViscosity: 0.85,
 				tapTolerance: 15,
 				bounceAtZoomLimits: false
 			});
 
 			mapInst.attributionControl?.setPrefix(false);
 
-			offlineVectorLayer = createOfflineVectorTileLayer(leaflet, () => themeState.isDark);
-			offlineVectorLayer.addTo(mapInst);
-
-			const initialOfflineOnly = offlineOnly;
-			tileLayer = createOfflineOsmTileLayer(
-				leaflet,
-				() => themeState.isDark,
-				'&copy; OpenStreetMap contributors',
-				{ offlineOnly: initialOfflineOnly }
-			);
-			tileLayer.addTo(mapInst);
-			currentTileOfflineOnly = initialOfflineOnly;
+			applyTileLayerMode(leaflet, mapInst, effectiveOfflineOnly);
 
 			markerLayer = leaflet.layerGroup().addTo(mapInst);
 			droppedLayer = leaflet.layerGroup().addTo(mapInst);
@@ -301,11 +350,17 @@
 			mapInst.whenReady(() => {
 				requestAnimationFrame(safeInvalidate);
 			});
-			invalidateTimers.push(setTimeout(safeInvalidate, 160));
-			invalidateTimers.push(setTimeout(safeInvalidate, 380));
 
 			if (typeof ResizeObserver !== 'undefined') {
-				resizeObserver = new ResizeObserver(() => {
+				resizeObserver = new ResizeObserver((entries) => {
+					const entry = entries[0];
+					const rect = entry?.contentRect ?? mapEl?.getBoundingClientRect();
+					if (!rect) return;
+					const w = Math.round(rect.width);
+					const h = Math.round(rect.height);
+					if (w === lastWidth && h === lastHeight) return;
+					lastWidth = w;
+					lastHeight = h;
 					if (resizeRafId !== 0) return;
 					resizeRafId = requestAnimationFrame(() => {
 						resizeRafId = 0;
@@ -319,6 +374,11 @@
 
 	onDestroy(() => {
 		destroyed = true;
+		window.removeEventListener('online', handleOnline);
+		lastPinLat = null;
+		lastPinLng = null;
+		lastWidth = 0;
+		lastHeight = 0;
 		if (resizeRafId !== 0) {
 			cancelAnimationFrame(resizeRafId);
 			resizeRafId = 0;
@@ -327,10 +387,6 @@
 			clearTimeout(markerZoomTimer);
 			markerZoomTimer = null;
 		}
-		for (const timer of invalidateTimers) {
-			clearTimeout(timer);
-		}
-		invalidateTimers.length = 0;
 		detachPinchGuard?.();
 		detachPinchGuard = null;
 		resizeObserver?.disconnect();
@@ -346,24 +402,12 @@
 	});
 
 	$effect(() => {
-		const nextOfflineOnly = offlineOnly;
+		const nextOfflineOnly = effectiveOfflineOnly;
 		const leaflet = L;
 		const mapInst = map;
 		if (!leaflet || !mapInst || currentTileOfflineOnly === nextOfflineOnly) return;
 		untrack(() => {
-			if (tileLayer) {
-				mapInst.removeLayer(tileLayer);
-				tileLayer = null;
-			}
-			const nextLayer = createOfflineOsmTileLayer(
-				leaflet,
-				() => themeState.isDark,
-				'&copy; OpenStreetMap contributors',
-				{ offlineOnly: nextOfflineOnly }
-			);
-			nextLayer.addTo(mapInst);
-			tileLayer = nextLayer;
-			currentTileOfflineOnly = nextOfflineOnly;
+			applyTileLayerMode(leaflet, mapInst, nextOfflineOnly);
 		});
 	});
 
@@ -392,7 +436,15 @@
 		if (!_leaflet || !_map) return;
 		untrack(() => {
 			renderDroppedPin();
-			if (pickerMode && _pin) {
+			if (!_pin) {
+				lastPinLat = null;
+				lastPinLng = null;
+				return;
+			}
+			const coordsChanged = _pin.latitude !== lastPinLat || _pin.longitude !== lastPinLng;
+			lastPinLat = _pin.latitude;
+			lastPinLng = _pin.longitude;
+			if (pickerMode && coordsChanged) {
 				_map.setView([_pin.latitude, _pin.longitude], Math.max(_map.getZoom(), 11), {
 					animate: true
 				});
@@ -418,7 +470,9 @@
 	$effect(() => {
 		const _dark = themeState.isDark;
 		void _dark;
-		offlineVectorLayer?.redraw();
+		if (offlineVectorLayer && map?.hasLayer(offlineVectorLayer)) {
+			offlineVectorLayer.redraw();
+		}
 	});
 </script>
 
@@ -439,9 +493,9 @@
 				aria-busy={locatingGps}
 				aria-label={i18n.t('map.locateMe')}
 				title={i18n.t('map.locateMe')}
-				class="flex {compact
+				class="glass-elevated flex {compact
 					? 'h-11 w-11 md:h-8 md:w-8'
-					: 'h-11 w-11 md:h-9 md:w-9'} cursor-pointer items-center justify-center rounded-xl border border-[var(--xm-border)] bg-white/95 xm-text-primary shadow-md backdrop-blur-md transition-colors hover:bg-[var(--xm-surface-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--xm-accent)] disabled:cursor-wait disabled:opacity-70 dark:bg-[#1c1c1e]/95"
+					: 'h-11 w-11 md:h-9 md:w-9'} cursor-pointer items-center justify-center rounded-xl border border-[var(--xm-border)] xm-text-primary shadow-md transition-colors hover:bg-[var(--xm-surface-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--xm-accent)] disabled:cursor-wait disabled:opacity-70"
 				onclick={onLocateMe}
 			>
 				{#if locatingGps}
@@ -453,7 +507,7 @@
 		{/if}
 
 		<div
-			class="flex flex-col overflow-hidden rounded-xl border border-[var(--xm-border)] bg-white/95 shadow-md backdrop-blur-md dark:bg-[#1c1c1e]/95"
+			class="glass-elevated flex flex-col overflow-hidden rounded-xl border border-[var(--xm-border)] shadow-md"
 		>
 			<button
 				type="button"

@@ -47,10 +47,23 @@
 	}
 
 	onMount(() => {
-		const timer = setTimeout(() => {
-			void loadMemoEditor();
-		}, 1500);
-		return () => clearTimeout(timer);
+		let idleId: number | null = null;
+		let timer: ReturnType<typeof setTimeout> | null = null;
+		if ('requestIdleCallback' in window) {
+			idleId = window.requestIdleCallback(() => {
+				void loadMemoEditor();
+			}, { timeout: 2500 });
+		} else {
+			timer = setTimeout(() => {
+				void loadMemoEditor();
+			}, 2500);
+		}
+		return () => {
+			if (idleId !== null && 'cancelIdleCallback' in window) {
+				window.cancelIdleCallback(idleId);
+			}
+			if (timer) clearTimeout(timer);
+		};
 	});
 	import MemoMasonryGrid from '#lib/components/memo/MemoMasonryGrid.svelte';
 	import InfiniteScrollSentinel from '#lib/components/ui/InfiniteScrollSentinel.svelte';

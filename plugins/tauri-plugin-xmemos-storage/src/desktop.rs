@@ -314,4 +314,8 @@ impl<R: Runtime> XmemosStorage<R> {
             output_bytes: orig,
         })
     }
+
+    pub fn set_startup_theme(&self, _is_dark: bool) -> Result<()> {
+        Ok(())
+    }
 }

@@ -3,6 +3,20 @@
 All notable changes to **Xmemos** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.15] - 2026-12-30
+
+### Fixed
+- **Preview Card Overflow & Location Picker Overlap (`MemoEditor.svelte`, `MemoLocationPicker.svelte`):** Added `shrink-0 overflow-x-hidden` to `#memo-editor-preview-panel` to prevent vertical clipping and text bleed in Preview mode, switched the write column to non-collapsing `shrink-0` layout when `locationPickerOpened` is true (with `shrink-0` on the status footer and picker), and routed all picker-open triggers through a shared helper that blurs `textareaEl` and skips refocusing while the picker is open.
+- **Konsta UI iOS v5 Surface/Hairline Tokens & WCAG 2.2 AA Contrast (`src/app.css`, `MemoLocationPicker.svelte`, `FullMonthCalendar.svelte`, `settings/system/+page.svelte`, `AppShell.svelte`, `src/routes/map/+page.svelte`):** Defined `--xm-surface`, `--xm-surface-elevated`, `--xm-border`, and `--xm-glass-hairline` in `:root` and `.dark` (eliminating stark white fallback borders and transparent dropdowns), tuned dark indigo and light orange `--xm-accent-soft` pairs to pass WCAG 2.2 AA, and migrated filled accent buttons from `bg-[var(--xm-accent)]` to `bg-[var(--xm-accent-btn)]`.
+- **Offline/Online Map Layer Isolation, Mobile Seam & Geocode Dedup (`OsmMapCanvas.svelte`, `LocationPreviewPopover.svelte`, `osm-tiles.ts`, `offline-vector-layer.ts`, `geocode.ts`, `src/app.css`):** Enforced atomic mutual exclusion between `offlineVectorLayer` and `tileLayer` with `noWrap: true`, `maxBounds`, cache-miss `onOnlineUnavailable()` circuit breaker, and `online` recovery; eliminated mobile horizontal white seams with `zoomSnap: 1`, higher-specificity ocean container backgrounds, `outline: 1px solid transparent` on `.leaflet-tile`, and compositor-safe `.xm-osm-dark .xm-osm-online-tiles` opacity (zero CSS `filter` on 3D-transformed tile panes); prevented camera jumps on `placeholder`-only updates, fixed desktop attribution truncation, and added `lang`-scoped `cacheKey`, `searchInFlightRequests`, waiter-refcount abort sharing, and `1050ms` Nominatim spacing.
+
+### Added
+- **Dual-Layer Idempotent Android Back State Machine (`src/lib/state/back-stack.svelte.ts`, `src/lib/state/back-stack.test.ts`, `XmemosStoragePlugin.kt`, `MemoEditor.svelte`, `AppShell.svelte`, `+layout.svelte`, `LocationPreviewPopover.svelte`):** Added a LIFO priority `backStack` (`180ms` destructive-close anti-bounce) wired to native Android `OnBackPressedCallback` with `WeakReference<WebView>` and a `500ms` failsafe reset on `backEvalInFlight`, preventing rapid multi-tap Back route pops, stale transitions, and draft loss while creating or editing memos.
+
+### Changed
+- **Android Cold-Start & Bundle Optimization (`XmemosStartupOptimizer.kt`, `XmemosEarlyStartupProvider.kt`, `XmemosStoragePlugin.kt`, `state.rs`, `commands/auth.rs`, `commands/system.rs`, `+layout.svelte`, `+page.svelte`, `AppShell.svelte`, `theme.svelte.ts`, `auth.svelte.ts`, `vite.config.ts`, `android-release.yml`):** Persisted `theme_dark` for `XmemosStartupOptimizer` and aligned `xm_splash_bg` to `#F2F2F7`, deduplicated `XmemosEarlyStartupProvider` media root prewarm with a single executor and `CompletableFuture`, deferred non-essential startup dirs and `thumbs`/`temp` scanning by `1200ms`, merged `auth_get_status` DB locks, faded `#xm-boot-shell` inside `requestAnimationFrame`, deduplicated `system_set_window_theme_bg` IPC, moved `checkBiometricStatus()` non-blocking with `hasLock` in `AUTH_SNAPSHOT_KEY`, deferred preloads to `requestIdleCallback` (`2500ms+`), and added Vite 8 Rolldown `codeSplitting.groups`.
+- Bumped version from `1.0.14` to `1.0.15` (`versionCode = 1000015`).
+
 ## [1.0.14] - 2026-12-30
 
 ### Added

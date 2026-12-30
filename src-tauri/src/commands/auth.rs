@@ -79,25 +79,73 @@ pub struct SetLockPayload {
 
 #[tauri::command]
 pub fn auth_get_status(state: State<'_, AppState>) -> AppResult<AuthStatus> {
-    let (has_host, disallow_reg, local_users) = state.with_memos_db(|conn| {
+    use rusqlite::{params, OptionalExtension};
+
+    let current_uid = state.current_user_id()?;
+
+    let (has_host, disallow_reg, local_users, current_user) = state.with_memos_db(|conn| {
         let count = user::count_users(conn)?;
         let disallow = system_setting::get_system_setting(conn, "disallow-user-registration")?
             .is_some_and(|s| s.value == "true");
         let users = user::list_users(conn, false)?;
-        Ok((count > 0, disallow, users))
+        let current = current_uid.and_then(|uid| users.iter().find(|u| u.id == uid).cloned());
+        Ok((count > 0, disallow, users, current))
     })?;
 
-    let current_user = match state.current_user_id()? {
-        Some(uid) => state.with_memos_db(|conn| user::get_user_by_id(conn, uid))?,
-        None => None,
-    };
+    let (lock_config, require_password_after_sign_out) = {
+        let local = state.lock_local_db()?;
 
-    let lock_config = match &current_user {
-        Some(u) => Some(get_user_lock_config(&state, u.id)?),
-        None => None,
-    };
+        let lock_cfg = match &current_user {
+            Some(u) => {
+                let row = local
+                    .query_row(
+                        "SELECT pin_hash, biometric_enabled, require_unlock_on_switch FROM user_lock WHERE user_id = ?1",
+                        params![u.id],
+                        |r| {
+                            let pin_hash: Option<String> = r.get(0)?;
+                            let bio: i64 = r.get(1)?;
+                            let req_switch: i64 = r.get(2)?;
+                            Ok(UserLockConfig {
+                                user_id: u.id,
+                                has_pin: pin_hash.as_deref().is_some_and(|p| !p.trim().is_empty()),
+                                biometric_enabled: bio != 0,
+                                require_unlock_on_switch: req_switch != 0,
+                            })
+                        },
+                    )
+                    .optional()?;
+                if let Some(mut cfg) = row {
+                    if !cfg.has_pin && cfg.biometric_enabled {
+                        let now = chrono::Utc::now().timestamp();
+                        let _ = local.execute(
+                            "UPDATE user_lock SET biometric_enabled = 0, updated_ts = ?2 WHERE user_id = ?1",
+                            params![u.id, now],
+                        );
+                        cfg.biometric_enabled = false;
+                    }
+                    Some(cfg)
+                } else {
+                    Some(UserLockConfig {
+                        user_id: u.id,
+                        has_pin: false,
+                        biometric_enabled: false,
+                        require_unlock_on_switch: false,
+                    })
+                }
+            }
+            None => None,
+        };
 
-    let require_password_after_sign_out = get_require_password_after_sign_out(&state)?;
+        let req_pw: Option<String> = local
+            .query_row(
+                "SELECT value FROM local_pref WHERE key = ?1",
+                params![auth::PREF_REQUIRE_PASSWORD_AFTER_SIGN_OUT],
+                |r| r.get(0),
+            )
+            .optional()?;
+
+        (lock_cfg, req_pw.as_deref() == Some("true"))
+    };
 
     Ok(AuthStatus {
         has_host,

@@ -60,16 +60,20 @@
 	--xm-warning-soft: rgba(180, 83, 9, 0.12);
 
 	/* Surface & border tokens */
+	--xm-surface: #ffffff;
+	--xm-surface-elevated: #f9fafb;
 	--xm-surface-subtle: rgba(15, 23, 42, 0.05);
 	--xm-surface-hover: rgba(15, 23, 42, 0.08);
 	--xm-input-bg: rgba(255, 255, 255, 0.92);
 	--xm-input-border: rgba(15, 23, 42, 0.18);
+	--xm-border: rgba(15, 23, 42, 0.1);
 	--xm-divider: rgba(15, 23, 42, 0.1);
 
 	/* Liquid Glass tokens (Light) */
 	--xm-glass-bg: rgba(255, 255, 255, 0.82);
 	--xm-glass-bg-elevated: rgba(255, 255, 255, 0.94);
 	--xm-glass-border: rgba(15, 23, 42, 0.1);
+	--xm-glass-hairline: rgba(15, 23, 42, 0.08);
 	--xm-glass-specular: inset 0 1px 0 rgba(255, 255, 255, 0.92);
 	--xm-glass-shadow: 0 6px 24px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.05);
 	--xm-glass-blur: 20px;
@@ -133,16 +137,20 @@
 	--xm-warning-soft: rgba(251, 191, 36, 0.16);
 
 	/* Surface & border tokens */
+	--xm-surface: #1c1c1e;
+	--xm-surface-elevated: #2c2c2e;
 	--xm-surface-subtle: rgba(255, 255, 255, 0.07);
 	--xm-surface-hover: rgba(255, 255, 255, 0.12);
 	--xm-input-bg: rgba(28, 28, 30, 0.92);
 	--xm-input-border: rgba(255, 255, 255, 0.18);
+	--xm-border: rgba(255, 255, 255, 0.1);
 	--xm-divider: rgba(255, 255, 255, 0.12);
 
 	/* Liquid Glass tokens (Dark) */
 	--xm-glass-bg: rgba(28, 28, 30, 0.8);
 	--xm-glass-bg-elevated: rgba(34, 34, 38, 0.94);
 	--xm-glass-border: rgba(255, 255, 255, 0.12);
+	--xm-glass-hairline: rgba(255, 255, 255, 0.1);
 	--xm-glass-specular: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 	--xm-glass-shadow: 0 10px 30px rgba(0, 0, 0, 0.45), 0 1px 2px rgba(0, 0, 0, 0.3);
 	--xm-glass-blur: 20px;
@@ -208,7 +216,7 @@
 	--k-color-ios-primary: #4f46e5;
 	--k-color-ios-primary-tint: #6366f1;
 	--k-color-ios-primary-shade: #4338ca;
-	--xm-accent: #818cf8;
+	--xm-accent: #93a0fb;
 	--xm-accent-btn: #4f46e5;
 	--xm-accent-btn-hover: #4f46e5;
 	--xm-accent-soft: rgba(129, 140, 248, 0.18);
@@ -321,7 +329,7 @@
 	--k-color-ios-primary: #c2410c;
 	--k-color-ios-primary-tint: #ea580c;
 	--k-color-ios-primary-shade: #9a3412;
-	--xm-accent: #c2410c;
+	--xm-accent: #b4390a;
 	--xm-accent-btn: #c2410c;
 	--xm-accent-btn-hover: #9a3412;
 	--xm-accent-soft: rgba(194, 65, 12, 0.12);
@@ -1216,32 +1224,42 @@ input[type='search']::-webkit-search-results-decoration {
 	z-index: 1;
 	touch-action: none;
 }
+.xm-osm-map.leaflet-container {
+	background: #d6e6f5;
+}
+.xm-osm-map.xm-osm-dark.leaflet-container {
+	background: #111a26 !important;
+}
 .xm-osm-map .leaflet-tile {
 	max-width: none !important;
 	max-height: none !important;
+	outline: 1px solid transparent;
 }
-/* Use compositor-native opacity over #12151c instead of CSS filter on the 3D-transformed tile-pane to prevent Android WebView GPU blackouts */
-.xm-osm-dark {
-	background: #12151c;
+/* Use compositor-native opacity ONLY on online raster tiles (never CSS filter on 3D-transformed Leaflet panes) to prevent Android WebView GPU blackouts */
+.xm-osm-dark .xm-osm-online-tiles {
+	opacity: 0.9;
 }
-.xm-osm-dark .leaflet-tile-pane {
-	opacity: 0.78;
+.xm-osm-map .leaflet-bottom.leaflet-right {
+	max-width: 100%;
 }
 .xm-osm-map .leaflet-control-attribution {
 	background: rgba(255, 255, 255, 0.84);
 	backdrop-filter: blur(8px);
+	border: 0.5px solid rgba(15, 23, 42, 0.1);
 	font-size: 11px;
 	line-height: 1.3;
 	border-radius: 9999px;
 	padding: 2px 8px;
 	margin: 0 6px 6px 0;
 	max-width: calc(100% - 1rem);
+	width: auto;
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
 .dark .xm-osm-map .leaflet-control-attribution {
-	background: rgba(24, 24, 27, 0.84);
+	background: rgba(28, 28, 30, 0.78);
+	border: 0.5px solid rgba(255, 255, 255, 0.1);
 	color: rgba(255, 255, 255, 0.72);
 }
 .dark .xm-osm-map .leaflet-control-attribution a {

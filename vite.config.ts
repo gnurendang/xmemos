@@ -63,6 +63,18 @@ export default defineConfig({
 		target: ['es2022', 'chrome105', 'safari15'],
 		sourcemap: false,
 		minify: 'esbuild',
-		chunkSizeWarningLimit: 900
+		chunkSizeWarningLimit: 900,
+		rolldownOptions: {
+			output: {
+				codeSplitting: {
+					groups: [
+						{ name: 'vendor-konsta', test: /node_modules\/konsta/ },
+						{ name: 'vendor-markdown', test: /node_modules\/(marked|dompurify)/ },
+						{ name: 'vendor-tauri', test: /node_modules\/@tauri-apps/ },
+						{ name: 'vendor-icons', test: /node_modules\/lucide-svelte/ }
+					]
+				}
+			}
+		}
 	}
 });

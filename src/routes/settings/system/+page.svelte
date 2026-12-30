@@ -158,7 +158,7 @@
 								type="button"
 								disabled={savingLimit}
 								class="rounded-full border px-3 py-1 text-xs font-semibold transition-colors tabular-nums {maxUploadSizeMb === preset
-									? 'border-[var(--xm-accent)] bg-[var(--xm-accent)] text-white'
+									? 'border-[var(--xm-accent-btn)] bg-[var(--xm-accent-btn)] text-white'
 									: 'border-[var(--xm-divider)] bg-[var(--xm-surface-subtle)] xm-text-secondary hover:text-[var(--xm-text-primary)]'}"
 								onclick={() => saveUploadLimit(preset)}
 							>

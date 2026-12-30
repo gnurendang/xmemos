@@ -463,8 +463,8 @@
 				type="button"
 				aria-pressed={offlineOnly}
 				class="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--xm-accent)] md:min-h-[34px] {offlineOnly
-					? 'border-[var(--xm-accent)] bg-[var(--xm-accent)]/12 text-[var(--xm-accent)]'
-					: 'border-[var(--xm-border)] bg-[var(--xm-surface)] xm-text-secondary hover:bg-[var(--xm-surface-subtle)] hover:text-[var(--xm-text-primary)]'}"
+					? 'border-[var(--xm-accent-border)] bg-[var(--xm-accent-soft)] text-[var(--xm-accent)]'
+					: 'border-[var(--xm-border)] bg-[var(--xm-surface)] text-[var(--xm-text-secondary)] hover:bg-[var(--xm-surface-subtle)] hover:text-[var(--xm-text-primary)]'}"
 				onclick={toggleDataSaver}
 			>
 				<WifiOff class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -496,7 +496,7 @@
 					onfocus={() => {
 						if (searchResults.length > 0 || searching) searchOpen = true;
 					}}
-					class="min-h-[44px] w-full rounded-xl border border-[var(--xm-border)] bg-[var(--xm-surface)] py-2 pr-12 pl-9 text-base md:pr-10 xm-text-primary placeholder:xm-text-muted focus:border-[var(--xm-accent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--xm-accent)]/30 md:min-h-[38px] md:text-sm"
+					class="min-h-[44px] w-full rounded-xl border border-[var(--xm-input-border)] bg-[var(--xm-input-bg)] py-2 pr-12 pl-9 text-base md:pr-10 xm-text-primary placeholder:xm-text-muted focus:border-[var(--xm-accent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--xm-accent)]/30 md:min-h-[38px] md:text-sm"
 				/>
 				{#if searchQuery}
 					<button
@@ -512,7 +512,7 @@
 
 			{#if searchOpen}
 				<div
-					class="absolute right-0 left-0 top-full z-40 mt-1.5 max-h-64 overflow-y-auto rounded-xl border border-[var(--xm-border)] bg-[var(--xm-surface)] shadow-lg"
+					class="absolute right-0 left-0 top-full z-40 mt-1.5 max-h-64 overflow-y-auto rounded-xl border border-[var(--xm-border)] bg-[var(--xm-surface-elevated)] shadow-lg"
 				>
 					<div aria-live="polite" class="sr-only">
 						{#if searching}
@@ -616,7 +616,7 @@
 					<aside
 						bind:this={detailPanelEl}
 						aria-label={i18n.t('map.selectedMemos')}
-						class="glass-surface order-2 flex w-full flex-col overflow-hidden rounded-2xl border border-[var(--xm-border)] lg:h-full lg:w-[356px] lg:shrink-0 xl:w-[388px]"
+						class="order-2 flex w-full flex-col overflow-hidden rounded-2xl border border-[var(--xm-border)] bg-[var(--xm-surface)] lg:h-full lg:w-[356px] lg:shrink-0 xl:w-[388px]"
 					>
 						<div
 							class="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--xm-divider)] px-4 py-3"

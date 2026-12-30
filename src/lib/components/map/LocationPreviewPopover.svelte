@@ -28,18 +28,24 @@
 	import { ExternalLink, Minus, Plus } from 'lucide-svelte';
 
 	import { i18n } from '#lib/i18n/index.svelte.ts';
+	import { backStack } from '#lib/state/back-stack.svelte.ts';
 	import { locationPreviewState } from '#lib/state/location-preview.svelte.ts';
 	import { themeState } from '#lib/state/theme.svelte.ts';
 	import { formatCoordinates } from '#lib/utils/geocode.ts';
 	import { attachMapPinchZoomGuard, createOfflineOsmTileLayer, loadLeaflet } from '#lib/utils/osm-tiles.ts';
 	import { createOfflineVectorTileLayer } from '#lib/utils/offline-vector-layer.ts';
 
+	const DATA_SAVER_STORAGE_KEY = 'xmemos.map.dataSaver.v1';
+
 	let popoverEl = $state<HTMLDivElement | null>(null);
 	let mapEl = $state<HTMLDivElement | null>(null);
 	let map: LeafletNS.Map | null = null;
+	let offlineVectorLayer: LeafletNS.GridLayer | null = null;
+	let onlineTileLayer: LeafletNS.TileLayer | null = null;
 	let mapSeq = 0;
 	let invalidateTimer: ReturnType<typeof setTimeout> | null = null;
 	let detachPinchGuard: (() => void) | null = null;
+	let unregisterBack: (() => void) | null = null;
 
 	let active = $derived(locationPreviewState.active);
 
@@ -65,6 +71,14 @@
 		return `left:${Math.round(left)}px;top:${Math.round(top)}px;width:${Math.round(popWidth)}px;`;
 	});
 
+	function readDataSaverPref(): boolean {
+		try {
+			return window.localStorage.getItem(DATA_SAVER_STORAGE_KEY) === '1';
+		} catch {
+			return false;
+		}
+	}
+
 	function destroyMap(): void {
 		mapSeq += 1;
 		if (invalidateTimer) {
@@ -73,6 +87,8 @@
 		}
 		detachPinchGuard?.();
 		detachPinchGuard = null;
+		offlineVectorLayer = null;
+		onlineTileLayer = null;
 		if (map) {
 			map.remove();
 			map = null;
@@ -93,8 +109,14 @@
 			zoom: 12,
 			minZoom: 2,
 			maxZoom: 18,
-			zoomSnap: 0.25,
+			zoomSnap: 1,
 			zoomDelta: 1,
+			worldCopyJump: false,
+			maxBounds: [
+				[-85.0511, -180],
+				[85.0511, 180]
+			],
+			maxBoundsViscosity: 0.85,
 			wheelPxPerZoomLevel: 90,
 			zoomControl: false,
 			attributionControl: true
@@ -102,15 +124,36 @@
 
 		mapInst.attributionControl?.setPrefix(false);
 
-		const vectorLayer = createOfflineVectorTileLayer(leaflet, () => themeState.isDark);
-		vectorLayer.addTo(mapInst);
+		const offlineOnly = readDataSaverPref();
+		const activateOfflineVector = () => {
+			if (seq !== mapSeq || map !== mapInst) return;
+			if (onlineTileLayer) {
+				mapInst.removeLayer(onlineTileLayer);
+				onlineTileLayer = null;
+			}
+			if (!offlineVectorLayer) {
+				offlineVectorLayer = createOfflineVectorTileLayer(leaflet, () => themeState.isDark);
+			}
+			if (!mapInst.hasLayer(offlineVectorLayer)) {
+				offlineVectorLayer.addTo(mapInst);
+			}
+		};
 
-		const tileLayer = createOfflineOsmTileLayer(
-			leaflet,
-			() => themeState.isDark,
-			'&copy; OpenStreetMap'
-		);
-		tileLayer.addTo(mapInst);
+		if (offlineOnly) {
+			offlineVectorLayer = createOfflineVectorTileLayer(leaflet, () => themeState.isDark);
+			offlineVectorLayer.addTo(mapInst);
+		} else {
+			onlineTileLayer = createOfflineOsmTileLayer(
+				leaflet,
+				() => themeState.isDark,
+				'&copy; OpenStreetMap',
+				{
+					offlineOnly: false,
+					onOnlineUnavailable: activateOfflineVector
+				}
+			);
+			onlineTileLayer.addTo(mapInst);
+		}
 
 		const pinIcon = leaflet.divIcon({
 			html: `<div class="xm-map-preview-dot"></div>`,
@@ -131,8 +174,21 @@
 		const cur = active;
 		untrack(() => {
 			if (!cur) {
+				unregisterBack?.();
+				unregisterBack = null;
 				destroyMap();
 				return;
+			}
+			if (!unregisterBack) {
+				unregisterBack = backStack.register({
+					id: 'location-preview-popover',
+					priority: 80,
+					handle: () => {
+						if (!locationPreviewState.active) return false;
+						locationPreviewState.close();
+						return true;
+					}
+				});
 			}
 			void mountMiniMap(cur.location.latitude, cur.location.longitude);
 		});
@@ -158,6 +214,8 @@
 	}
 
 	onDestroy(() => {
+		unregisterBack?.();
+		unregisterBack = null;
 		destroyMap();
 	});
 </script>

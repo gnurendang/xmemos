@@ -72,15 +72,130 @@ interface PhotonResponse {
 	features?: PhotonFeature[];
 }
 
+const NOMINATIM_MIN_SPACING_MS = 1050;
+
+interface SharedInFlightEntry<T> {
+	promise: Promise<T>;
+	controller: AbortController;
+	waiters: number;
+}
+
 const memoryCache = new Map<string, string>();
-const inFlightRequests = new Map<string, Promise<string | null>>();
+const inFlightRequests = new Map<string, SharedInFlightEntry<string | null>>();
 let storageLoaded = false;
 
 const searchMemoryCache = new Map<string, PlaceSearchResult[]>();
+const searchInFlightRequests = new Map<string, SharedInFlightEntry<PlaceSearchResult[]>>();
 let searchStorageLoaded = false;
 
-function cacheKey(lat: number, lng: number): string {
-	return `${lat.toFixed(3)},${lng.toFixed(3)}`;
+let lastNominatimRequestMs = 0;
+let nominatimQueue: Promise<void> = Promise.resolve();
+
+function cacheKey(lat: number, lng: number, lang = 'en'): string {
+	const normalizedLang = (lang || 'en').trim().toLowerCase() || 'en';
+	return `${normalizedLang}:${lat.toFixed(3)},${lng.toFixed(3)}`;
+}
+
+function waitForNominatimSlot(signal?: AbortSignal): Promise<boolean> {
+	if (signal?.aborted) return Promise.resolve(false);
+
+	const slot = nominatimQueue.then(async () => {
+		if (signal?.aborted) return;
+		const now = Date.now();
+		const waitMs = Math.max(0, lastNominatimRequestMs + NOMINATIM_MIN_SPACING_MS - now);
+		if (waitMs > 0) {
+			await new Promise<void>((resolve) => {
+				const onAbort = () => {
+					clearTimeout(timer);
+					resolve();
+				};
+				const timer = setTimeout(() => {
+					if (signal) signal.removeEventListener('abort', onAbort);
+					resolve();
+				}, waitMs);
+				if (signal) {
+					signal.addEventListener('abort', onAbort, { once: true });
+				}
+			});
+		}
+		if (!signal?.aborted) {
+			lastNominatimRequestMs = Date.now();
+		}
+	});
+
+	nominatimQueue = slot.catch(() => {});
+	return slot.then(() => !signal?.aborted);
+}
+
+function runSharedAbortableLookup<T>(
+	map: Map<string, SharedInFlightEntry<T>>,
+	key: string,
+	emptyValue: T,
+	signal: AbortSignal | undefined,
+	execute: (sharedSignal: AbortSignal) => Promise<T>
+): Promise<T> {
+	if (signal?.aborted) return Promise.resolve(emptyValue);
+
+	let entry = map.get(key);
+	if (!entry) {
+		const controller = new AbortController();
+		const created: SharedInFlightEntry<T> = {
+			controller,
+			waiters: 0,
+			promise: Promise.resolve(emptyValue)
+		};
+		created.promise = execute(controller.signal).finally(() => {
+			if (map.get(key) === created) {
+				map.delete(key);
+			}
+		});
+		map.set(key, created);
+		entry = created;
+	}
+
+	const activeEntry = entry;
+	activeEntry.waiters += 1;
+
+	return new Promise<T>((resolve) => {
+		let settled = false;
+
+		const onAbort = () => {
+			releaseWaiter(true);
+			resolve(emptyValue);
+		};
+
+		const releaseWaiter = (abortIfEmpty: boolean) => {
+			if (settled) return;
+			settled = true;
+			if (signal) {
+				signal.removeEventListener('abort', onAbort);
+			}
+			activeEntry.waiters = Math.max(0, activeEntry.waiters - 1);
+			if (abortIfEmpty && activeEntry.waiters === 0) {
+				activeEntry.controller.abort();
+				if (map.get(key) === activeEntry) {
+					map.delete(key);
+				}
+			}
+		};
+
+		if (signal) {
+			signal.addEventListener('abort', onAbort, { once: true });
+		}
+
+		activeEntry.promise.then(
+			(value) => {
+				if (settled) return;
+				releaseWaiter(false);
+				resolve(value);
+			},
+			() => {
+				if (settled) return;
+				releaseWaiter(false);
+				resolve(emptyValue);
+			}
+		);
+	});
 }
 
 function loadStorageCache(): void {
@@ -241,6 +356,8 @@ async function queryNominatim(
 	lang: string,
 	signal?: AbortSignal
 ): Promise<string | null> {
+	const ready = await waitForNominatimSlot(signal);
+	if (!ready) return null;
 	const url =
 		`https://nominatim.openstreetmap.org/reverse?format=jsonv2` +
 		`&lat=${encodeURIComponent(lat.toFixed(6))}` +
@@ -274,9 +391,9 @@ async function queryPhoton(lat: number, lng: number, signal?: AbortSignal): Prom
 }
 
 /** Returns a cached nearest region name synchronously if available. */
-export function getCachedPlaceName(lat: number, lng: number): string | null {
+export function getCachedPlaceName(lat: number, lng: number, lang = 'en'): string | null {
 	loadStorageCache();
-	return memoryCache.get(cacheKey(lat, lng)) ?? null;
+	return memoryCache.get(cacheKey(lat, lng, lang)) ?? null;
 }
 
 /**
@@ -295,7 +412,7 @@ export async function reverseGeocodeNearestPlace(
 	if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
 	if (signal?.aborted) return null;
 	loadStorageCache();
-	const key = cacheKey(lat, lng);
+	const key = cacheKey(lat, lng, lang);
 	const cached = memoryCache.get(key);
 	if (cached) return cached;
 
@@ -303,17 +420,17 @@ export async function reverseGeocodeNearestPlace(
 		return null;
 	}
 
-	const runLookup = async (): Promise<string | null> => {
-		let place = await queryNominatim(lat, lng, 10, lang, signal);
-		if (signal?.aborted) return null;
+	return runSharedAbortableLookup(inFlightRequests, key, null, signal, async (sharedSignal) => {
+		let place = await queryNominatim(lat, lng, 10, lang, sharedSignal);
+		if (sharedSignal.aborted) return null;
 		if (!place) {
-			place = await queryPhoton(lat, lng, signal);
+			place = await queryPhoton(lat, lng, sharedSignal);
 		}
-		if (signal?.aborted) return null;
+		if (sharedSignal.aborted) return null;
 		if (!place) {
-			place = await queryNominatim(lat, lng, 6, lang, signal);
+			place = await queryNominatim(lat, lng, 6, lang, sharedSignal);
 		}
-		if (signal?.aborted) return null;
+		if (sharedSignal.aborted) return null;
 		if (place && !isCoordinateOnlyLabel(place)) {
 			memoryCache.set(key, place);
 			if (memoryCache.size > MAX_CACHE_ENTRIES) {
@@ -324,21 +441,7 @@ export async function reverseGeocodeNearestPlace(
 			return place;
 		}
 		return null;
-	};
-
-	if (signal) {
-		return runLookup();
-	}
-
-	const existing = inFlightRequests.get(key);
-	if (existing) return existing;
-
-	const task = runLookup().finally(() => {
-		inFlightRequests.delete(key);
 	});
-
-	inFlightRequests.set(key, task);
-	return task;
 }
 
 async function searchNominatim(
@@ -346,6 +449,8 @@ async function searchNominatim(
 	lang: string,
 	signal?: AbortSignal
 ): Promise<PlaceSearchResult[]> {
+	const ready = await waitForNominatimSlot(signal);
+	if (!ready) return [];
 	const url =
 		`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&addressdetails=1` +
 		`&q=${encodeURIComponent(query)}`;
@@ -423,20 +528,22 @@ export async function searchPlaces(
 		return [];
 	}
 
-	let results = await searchNominatim(trimmed, lang, signal);
-	if (signal?.aborted) return [];
-	if (results.length === 0) {
-		results = await searchPhoton(trimmed, signal);
-	}
-	if (signal?.aborted) return [];
-
-	if (results.length > 0) {
-		searchMemoryCache.set(key, results);
-		if (searchMemoryCache.size > MAX_SEARCH_CACHE_ENTRIES) {
-			const oldest = searchMemoryCache.keys().next().value;
-			if (oldest !== undefined) searchMemoryCache.delete(oldest);
+	return runSharedAbortableLookup(searchInFlightRequests, key, [], signal, async (sharedSignal) => {
+		let results = await searchNominatim(trimmed, lang, sharedSignal);
+		if (sharedSignal.aborted) return [];
+		if (results.length === 0) {
+			results = await searchPhoton(trimmed, sharedSignal);
 		}
-		persistSearchStorageCache();
-	}
-	return results;
+		if (sharedSignal.aborted) return [];
+
+		if (results.length > 0) {
+			searchMemoryCache.set(key, results);
+			if (searchMemoryCache.size > MAX_SEARCH_CACHE_ENTRIES) {
+				const oldest = searchMemoryCache.keys().next().value;
+				if (oldest !== undefined) searchMemoryCache.delete(oldest);
+			}
+			persistSearchStorageCache();
+		}
+		return results;
+	});
 }
