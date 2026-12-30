@@ -258,17 +258,27 @@ jobs:
           pattern: xmemos-*
           merge-multiple: true
 
-      - name: Generate unified SHA-256 checksums across all platforms
+      - name: Generate unified SHA-256 checksums across all platforms (merge-safe for incremental uploads)
         id: checksums
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
+          TAG="v${APP_VERSION}"
+          NEW_SUMS="${RUNNER_TEMP}/new-sha256sums.txt"
+          EXISTING_SUMS="${RUNNER_TEMP}/existing-sha256sums.txt"
+          EXISTING_CERT_DIR="${RUNNER_TEMP}/existing-cert"
+          mkdir -p "${EXISTING_CERT_DIR}"
+
           (
             cd dist-release
             find . -maxdepth 1 -type f \
               ! -name '*-SHA256SUMS.txt' \
               ! -name '*-SIGNING-CERT.txt' \
-              -printf '%f\n' | LC_ALL=C sort | xargs -r sha256sum > "Xmemos-v${APP_VERSION}-SHA256SUMS.txt"
+              -printf '%f\n' | LC_ALL=C sort | xargs -r sha256sum > "${NEW_SUMS}"
           )
-          cat "dist-release/Xmemos-v${APP_VERSION}-SHA256SUMS.txt"
+
+          # Record only files freshly built in this run for SLSA Build Provenance attestation
           {
             echo "subject_files<<EOF"
             find dist-release -maxdepth 1 -type f \
@@ -276,6 +286,53 @@ jobs:
               ! -name '*-SIGNING-CERT.txt' | LC_ALL=C sort
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
+
+          # If this release tag already exists (e.g., follow-up build_macos=true run), merge
+          # existing SHA256SUMS entries and preserve APK SIGNING-CERT.txt for release notes.
+          rm -f "${EXISTING_SUMS}"
+          if [ "${{ inputs.publish_release }}" = "true" ] && gh release view "${TAG}" >/dev/null 2>&1; then
+            echo "Existing release ${TAG} detected; preserving prior platform checksums & signing cert..."
+            gh release download "${TAG}" \
+              --pattern "Xmemos-v${APP_VERSION}-SHA256SUMS.txt" \
+              --output "${EXISTING_SUMS}" >/dev/null 2>&1 || true
+            if [ ! -f "dist-release/Xmemos-v${APP_VERSION}-SIGNING-CERT.txt" ]; then
+              gh release download "${TAG}" \
+                --pattern "Xmemos-v${APP_VERSION}-SIGNING-CERT.txt" \
+                --dir "${EXISTING_CERT_DIR}" >/dev/null 2>&1 || true
+            fi
+          fi
+
+          python3 - "${EXISTING_SUMS}" "${NEW_SUMS}" "dist-release/Xmemos-v${APP_VERSION}-SHA256SUMS.txt" << 'PY_MERGE'
+          import os
+          import sys
+
+          existing_path, new_path, out_path = sys.argv[1], sys.argv[2], sys.argv[3]
+          entries = {}
+
+          def load_sums(p):
+              if not os.path.isfile(p):
+                  return
+              with open(p, "r", encoding="utf-8") as fh:
+                  for raw in fh:
+                      line = raw.strip()
+                      if not line:
+                          continue
+                      parts = line.split(None, 1)
+                      if len(parts) != 2:
+                          continue
+                      digest, fname = parts[0], parts[1].lstrip("*").strip()
+                      if fname:
+                          entries[fname] = digest
+
+          load_sums(existing_path)
+          load_sums(new_path)
+
+          with open(out_path, "w", encoding="utf-8", newline="\n") as out:
+              for fname in sorted(entries.keys()):
+                  out.write(f"{entries[fname]}  {fname}\n")
+          PY_MERGE
+
+          cat "dist-release/Xmemos-v${APP_VERSION}-SHA256SUMS.txt"
 
       - name: Generate SLSA Build Provenance attestations (public repositories)
         if: github.event.repository.private == false && steps.checksums.outputs.subject_files != ''
@@ -294,6 +351,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
           CHANGELOG="$(APP_VERSION="${APP_VERSION}" node -e '
             const fs = require("node:fs");
             const ver = (process.env.APP_VERSION || "").trim();
@@ -317,9 +375,16 @@ jobs:
             fi
           fi
 
-          CERT_SECTION=""
+          CERT_FILE=""
           if [ -f "dist-release/Xmemos-v${APP_VERSION}-SIGNING-CERT.txt" ]; then
-            CERT_CONTENT="$(cat "dist-release/Xmemos-v${APP_VERSION}-SIGNING-CERT.txt")"
+            CERT_FILE="dist-release/Xmemos-v${APP_VERSION}-SIGNING-CERT.txt"
+          elif [ -f "${RUNNER_TEMP}/existing-cert/Xmemos-v${APP_VERSION}-SIGNING-CERT.txt" ]; then
+            CERT_FILE="${RUNNER_TEMP}/existing-cert/Xmemos-v${APP_VERSION}-SIGNING-CERT.txt"
+          fi
+
+          CERT_SECTION=""
+          if [ -n "${CERT_FILE}" ]; then
+            CERT_CONTENT="$(cat "${CERT_FILE}")"
             CERT_SECTION=$(cat << CERT_EOF
 
           ### APK Signing Certificate Fingerprints
@@ -327,7 +392,75 @@ jobs:
           ${CERT_CONTENT}
           \`\`\`
           CERT_EOF
-          )
+            )
+          fi
+
+          SUMS_FILE="dist-release/Xmemos-v${APP_VERSION}-SHA256SUMS.txt"
+          HAS_ANDROID=0
+          HAS_LINUX_APPIMAGE=0
+          HAS_LINUX_DEB=0
+          HAS_LINUX_FLATPAK=0
+          HAS_WINDOWS_SETUP=0
+          HAS_WINDOWS_PORTABLE=0
+          HAS_MACOS=0
+
+          grep -qE '  Xmemos-v[^ ]+-android-.*\.apk$' "${SUMS_FILE}" && HAS_ANDROID=1 || true
+          grep -qE '  Xmemos-v[^ ]+-linux-.*\.AppImage$' "${SUMS_FILE}" && HAS_LINUX_APPIMAGE=1 || true
+          grep -qE '  Xmemos-v[^ ]+-linux-.*\.deb$' "${SUMS_FILE}" && HAS_LINUX_DEB=1 || true
+          grep -qE '  Xmemos-v[^ ]+-linux-.*\.flatpak$' "${SUMS_FILE}" && HAS_LINUX_FLATPAK=1 || true
+          grep -qE '  Xmemos-v[^ ]+-windows-x64-setup\.exe$' "${SUMS_FILE}" && HAS_WINDOWS_SETUP=1 || true
+          grep -qE '  Xmemos-v[^ ]+-windows-x64-portable\.zip$' "${SUMS_FILE}" && HAS_WINDOWS_PORTABLE=1 || true
+          grep -qE '  Xmemos-v[^ ]+-macos-.*\.dmg$' "${SUMS_FILE}" && HAS_MACOS=1 || true
+
+          PLATFORM_ROWS=""
+          DESKTOP_TARGETS=""
+          if [ "${HAS_ANDROID}" -eq 1 ]; then
+            PLATFORM_ROWS="${PLATFORM_ROWS}| **Android** (API 24–36) | \`Xmemos-v${APP_VERSION}-android-*-release.apk\` | Deterministic v2/v3 signed APK, GMS-free, Android-adaptive build |"$'\n'
+          fi
+          if [ "${HAS_LINUX_APPIMAGE}" -eq 1 ]; then
+            PLATFORM_ROWS="${PLATFORM_ROWS}| **GNU/Linux (AppImage)** | \`Xmemos-v${APP_VERSION}-linux-{x86_64,aarch64}.AppImage\` | Built on Ubuntu 22.04 (\`glibc 2.35\`), stripped & lean (\`bundleMediaFramework: false\`); run \`chmod +x\` & execute offline |"$'\n'
+          fi
+          if [ "${HAS_LINUX_DEB}" -eq 1 ]; then
+            PLATFORM_ROWS="${PLATFORM_ROWS}| **GNU/Linux (Debian/Ubuntu/Devuan)** | \`Xmemos-v${APP_VERSION}-linux-{x86_64,aarch64}.deb\` | Native \`.deb\` built on Ubuntu 24.04 (\`sudo apt install ./Xmemos-v${APP_VERSION}-linux-<arch>.deb\`); official upstream \`extra-data\` package for FlatPark |"$'\n'
+          fi
+          if [ "${HAS_LINUX_FLATPAK}" -eq 1 ]; then
+            PLATFORM_ROWS="${PLATFORM_ROWS}| **GNU/Linux (Flatpak)** | \`Xmemos-v${APP_VERSION}-linux-{x86_64,aarch64}.flatpak\` | Sandboxed GNOME 51 offline bundle (\`flatpak install --user ...\`), Portal file dialogs |"$'\n'
+          fi
+          if [ "${HAS_WINDOWS_SETUP}" -eq 1 ]; then
+            PLATFORM_ROWS="${PLATFORM_ROWS}| **Windows 10/11 (Installer)** | \`Xmemos-v${APP_VERSION}-windows-x64-setup.exe\` | 100% offline lean NSIS LZMA installer (~5–6 MB, \`webviewInstallMode: skip\`, zero network calls; uses OS-preinstalled Windows 10/11 WebView2 Runtime) |"$'\n'
+          fi
+          if [ "${HAS_WINDOWS_PORTABLE}" -eq 1 ]; then
+            PLATFORM_ROWS="${PLATFORM_ROWS}| **Windows 10/11 (Portable)** | \`Xmemos-v${APP_VERSION}-windows-x64-portable.zip\` | Extract & run \`Xmemos.exe\`; self-contained \`./data/\` storage via \`portable.flag\` |"$'\n'
+          fi
+          if [ "${HAS_MACOS}" -eq 1 ]; then
+            PLATFORM_ROWS="${PLATFORM_ROWS}| **macOS 12+** | \`Xmemos-v${APP_VERSION}-macos-{arm64,x64}.dmg\` | Native Apple Silicon (\`arm64\`) & Intel (\`x64\`) disk images |"$'\n'
+          fi
+
+          if [ "${HAS_LINUX_APPIMAGE}" -eq 1 ] || [ "${HAS_LINUX_DEB}" -eq 1 ] || [ "${HAS_LINUX_FLATPAK}" -eq 1 ]; then
+            DESKTOP_TARGETS="GNU/Linux"
+          fi
+          if [ "${HAS_WINDOWS_SETUP}" -eq 1 ] || [ "${HAS_WINDOWS_PORTABLE}" -eq 1 ]; then
+            DESKTOP_TARGETS="${DESKTOP_TARGETS:+${DESKTOP_TARGETS}, }Windows"
+          fi
+          if [ "${HAS_MACOS}" -eq 1 ]; then
+            DESKTOP_TARGETS="${DESKTOP_TARGETS:+${DESKTOP_TARGETS}, }macOS"
+          fi
+
+          ADAPTIVE_TARGETS=""
+          if [ "${HAS_ANDROID}" -eq 1 ]; then
+            ADAPTIVE_TARGETS="\`android\` (APK)"
+          fi
+          if [ -n "${DESKTOP_TARGETS}" ]; then
+            ADAPTIVE_TARGETS="${ADAPTIVE_TARGETS:+${ADAPTIVE_TARGETS} / }\`desktop\` (${DESKTOP_TARGETS})"
+          fi
+          [ -n "${ADAPTIVE_TARGETS}" ] || ADAPTIVE_TARGETS="\`none\`"
+
+          SAMPLE_ASSET="$(awk 'NR==1 {print $2}' "${SUMS_FILE}" || true)"
+          [ -n "${SAMPLE_ASSET}" ] || SAMPLE_ASSET="Xmemos-v${APP_VERSION}-linux-x86_64.AppImage"
+
+          APK_VERIFY_BLOCK=""
+          if [ "${HAS_ANDROID}" -eq 1 ]; then
+            APK_VERIFY_BLOCK=$'\n'"# Verify Android APK signature (if downloaded)"$'\n'"apksigner verify --verbose --print-certs Xmemos-v${APP_VERSION}-android-arm64-v8a-release.apk"$'\n'
           fi
 
           printf '%s\n' "${CHANGELOG}" > changelog-section.md
@@ -344,13 +477,7 @@ jobs:
           ### Multi-Platform Offline Packages
           | Platform | Package | Notes |
           | :--- | :--- | :--- |
-          | **Android** (API 24–36) | \`Xmemos-v${APP_VERSION}-android-*-release.apk\` | Deterministic v2/v3 signed APK, GMS-free, Android-adaptive build |
-          | **GNU/Linux (AppImage)** | \`Xmemos-v${APP_VERSION}-linux-{x86_64,aarch64}.AppImage\` | Built on Ubuntu 22.04 (\`glibc 2.35\`), stripped & lean (\`bundleMediaFramework: false\`); run \`chmod +x\` & execute offline |
-          | **GNU/Linux (Debian/Ubuntu/Devuan)** | \`Xmemos-v${APP_VERSION}-linux-{x86_64,aarch64}.deb\` | Native \`.deb\` built on Ubuntu 24.04 (\`sudo apt install ./Xmemos-v${APP_VERSION}-linux-<arch>.deb\`); official upstream \`extra-data\` package for FlatPark |
-          | **GNU/Linux (Flatpak)** | \`Xmemos-v${APP_VERSION}-linux-{x86_64,aarch64}.flatpak\` | Sandboxed GNOME 51 offline bundle (\`flatpak install --user ...\`), Portal file dialogs |
-          | **Windows 10/11 (Installer)** | \`Xmemos-v${APP_VERSION}-windows-x64-setup.exe\` | 100% offline lean NSIS LZMA installer (~5–6 MB, \`webviewInstallMode: skip\`, zero network calls; uses OS-preinstalled Windows 10/11 WebView2 Runtime) |
-          | **Windows 10/11 (Portable)** | \`Xmemos-v${APP_VERSION}-windows-x64-portable.zip\` | Extract & run \`Xmemos.exe\`; self-contained \`./data/\` storage via \`portable.flag\` |
-          | **macOS 12+** | \`Xmemos-v${APP_VERSION}-macos-{arm64,x64}.dmg\` | Native Apple Silicon (\`arm64\`) & Intel (\`x64\`) disk images |
+          ${PLATFORM_ROWS%$'\n'}
 
           ### Build Metadata
           | Field | Value |
@@ -358,14 +485,14 @@ jobs:
           | App Version | \`v${APP_VERSION}\` |
           | Git Commit | \`${GITHUB_SHA}\` |
           | SOURCE_DATE_EPOCH | \`${SOURCE_DATE_EPOCH}\` |
-          | Adaptive Build Targets | \`android\` (APK) / \`desktop\` (GNU/Linux, Windows, macOS) |
+          | Adaptive Build Targets | ${ADAPTIVE_TARGETS} |
           | Reproducible Builds | \`true\` (deterministic timestamps, remapped Rust paths, v2/v3 APK sig) |
           | Supply Chain Security | SLSA Build Provenance (\`actions/attest-build-provenance@v4\`), explicit secret isolation |
           | License | \`AGPL-3.0-or-later\` |
 
           ### SHA-256 Checksums
           \`\`\`text
-          $(cat "dist-release/Xmemos-v${APP_VERSION}-SHA256SUMS.txt")
+          $(cat "${SUMS_FILE}")
           \`\`\`
           ${CERT_SECTION}
 
@@ -373,12 +500,9 @@ jobs:
           \`\`\`bash
           # Verify SHA-256 integrity of any downloaded file
           sha256sum -c --ignore-missing Xmemos-v${APP_VERSION}-SHA256SUMS.txt
-
-          # Verify Android APK signature (if downloaded)
-          apksigner verify --verbose --print-certs Xmemos-v${APP_VERSION}-android-arm64-v8a-release.apk
-
+          ${APK_VERIFY_BLOCK}
           # Verify GitHub SLSA Build Provenance attestation (public repo)
-          gh attestation verify Xmemos-v${APP_VERSION}-linux-x86_64.AppImage --repo ${GITHUB_REPOSITORY}
+          gh attestation verify ${SAMPLE_ASSET} --repo ${GITHUB_REPOSITORY}
           \`\`\`
           BODY_EOF
 
