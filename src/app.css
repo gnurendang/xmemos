@@ -119,6 +119,15 @@ html.xm-kb-open {
 	--xm-safe-bottom: 0px;
 }
 
+/* Bridge Konsta UI v5 safe-area variables (.k-app.safe-areas / <Navbar> / <Toolbar>) to unified --xm-safe-* */
+.k-app.safe-areas,
+.safe-areas {
+	--k-safe-area-top: var(--xm-safe-top, env(safe-area-inset-top, 0px));
+	--k-safe-area-bottom: var(--xm-safe-bottom, env(safe-area-inset-bottom, 0px));
+	--k-safe-area-left: var(--xm-safe-left, env(safe-area-inset-left, 0px));
+	--k-safe-area-right: var(--xm-safe-right, env(safe-area-inset-right, 0px));
+}
+
 .dark {
 	color-scheme: dark;
 
@@ -602,7 +611,10 @@ body {
 /* Editor textarea focus uses single subtle desktop border without double outline */
 .xm-editor-textarea {
 	contain: layout style;
-	scroll-padding-bottom: 120px;
+	overflow-y: auto;
+	-webkit-overflow-scrolling: touch;
+	overscroll-behavior-y: contain;
+	scroll-padding-bottom: 72px;
 	font-size: var(--xm-prose-size-mobile);
 	line-height: var(--xm-prose-lh);
 	tab-size: var(--xm-tab-size);
@@ -1884,6 +1896,9 @@ input[type='search']::-webkit-search-results-decoration {
 /* Dedicated MemoEditor overlay: locked to visual viewport on mobile (<768px) with zero Konsta Sheet transform conflict & zero keyboard jump */
 @media (max-width: 767px) {
 	.xm-kb-editor-sheet {
+		position: fixed;
+		left: 0;
+		right: 0;
 		top: var(--xm-vvt, 0px);
 		bottom: auto;
 		height: var(--xm-vvh, 100dvh);

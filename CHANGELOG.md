@@ -3,6 +3,25 @@
 All notable changes to **Xmemos** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.19] - 2026-12-30
+
+### Fixed
+- **Android IME Keyboard Height Bridge & Zero-Double-Shrink Viewport (`XmemosStoragePlugin.kt`, `src/lib/utils/keyboard-math.ts`, `src/lib/utils/keyboard.svelte.ts`, `src/app.html`, `src/app.css`):** Added a non-clobbering native Android IME height bridge (`--xm-android-ime-height`, `__xmUpdateAndroidInsets`, `addOnGlobalLayoutListener`, and API 30+ `WindowInsetsAnimation.Callback(DISPATCH_MODE_CONTINUE_ON_SUBTREE)`), introduced `computeKeyboardViewportMetrics()` zero-double-shrink deduplication between WebView resize and IME insets, enabled `interactive-widget=resizes-content` in `src/app.html`, and pinned `.xm-kb-editor-sheet` with `position: fixed` on mobile in `src/app.css`.
+- **Mobile MemoEditor Keyboard Scroll & iOS Accessory Toolbar UX (`MemoEditor.svelte`):** Collapsed non-typing Visibility/Past metadata while `keyboardState.open` so only the compact WYSIWYG formatting toolbar docks above the keyboard (with a 1-tap Hide Keyboard button), preserved `onmousedown` `e.preventDefault()` on the mobile WYSIWYG toolbar so formatting taps do not dismiss the keyboard or drop focus, and replaced the rigid `min-h-[180px]` on `<textarea>` with `min-h-0 pb-12` while `keyboardState.open` so long memos scroll smoothly above the keyboard.
+- **Regression Tests (`src/lib/utils/keyboard-editor.test.ts`):** Added 9 Vitest unit and contract tests covering zero-double-shrink keyboard geometry across all platforms, native Android IME bridge invariants, viewport meta, CSS pinning, and mobile `MemoEditor` UX.
+
+### Changed
+- Bumped version from `1.0.18` to `1.0.19` (`versionCode = 1000019`).
+
+## [1.0.18] - 2026-12-30
+
+### Fixed
+- **Android Edge-to-Edge Status Bar Overlap & Konsta Safe-Area Bridge (`XmemosStoragePlugin.kt`, `src/app.css`):** Replaced `ViewCompat.setOnApplyWindowInsetsListener(webView)` (which overwrote Chromium Android System WebView's internal listener and zeroed CSS `env(safe-area-inset-*)`, causing the top mobile `<Navbar>` to collide with the Android status bar) with a read-only, non-clobbering `ViewCompat.getRootWindowInsets` + `addOnLayoutChangeListener` + `addOnAttachStateChangeListener` + `onResume` observer, and bridged Konsta UI v5 `.k-app.safe-areas, .safe-areas` `--k-safe-area-*` variables to unified `--xm-safe-*` tokens while preserving `max(env(...), var(--xm-android-inset-*))` double-padding immunity and IME bottom-inset zeroing.
+- **Regression Tests (`src/lib/utils/safe-area-insets.test.ts`):** Added automated Vitest contract tests locking the non-clobbering Kotlin `WindowInsetsCompat` observer and Konsta `.k-app.safe-areas` CSS bridge invariants.
+
+### Changed
+- Bumped version from `1.0.17` to `1.0.18` (`versionCode = 1000018`).
+
 ## [1.0.17] - 2026-12-30
 
 ### Fixed

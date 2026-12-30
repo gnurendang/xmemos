@@ -27,6 +27,7 @@
 		Bold,
 		Check,
 		CheckSquare,
+		ChevronDown,
 		Clock,
 		Code,
 		Columns2,
@@ -1437,7 +1438,11 @@
 			? 'px-2 py-1'
 			: 'rounded-xl border border-[var(--xm-divider)] bg-[var(--xm-surface-subtle)] px-1.5 py-1'}"
 		role="toolbar"
+		tabindex="-1"
 		aria-label="Markdown formatting toolbar"
+		onmousedown={(e) => {
+			if (compact) e.preventDefault();
+		}}
 	>
 		<!-- History Group -->
 		<button
@@ -1647,6 +1652,19 @@
 				</span>
 			{/if}
 		</button>
+		{#if compact && keyboardState.open}
+			<div class="sticky right-0 ml-auto flex shrink-0 items-center border-l border-[var(--xm-divider)] bg-[var(--xm-bg-base)] pl-1">
+				<button
+					type="button"
+					aria-label="Hide keyboard"
+					title="Hide keyboard"
+					class="{toolbarBtnBase} {toolbarBtnInactive}"
+					onclick={() => textareaEl?.blur()}
+				>
+					<ChevronDown class="h-4 w-4" aria-hidden="true" />
+				</button>
+			</div>
+		{/if}
 	</div>
 {/snippet}
 
@@ -2091,7 +2109,9 @@
 									onkeyup={syncSelection}
 									onpaste={handlePaste}
 									placeholder={i18n.t('editor.placeholder')}
-									class="xm-editor-textarea min-h-[180px] w-full flex-1 resize-none border-0 bg-transparent px-4 py-3 xm-text-primary placeholder:text-[var(--xm-text-muted)] md:min-h-[240px] md:rounded-xl md:border md:border-[var(--xm-divider)] md:bg-[var(--xm-surface-subtle)]/35 md:px-4 md:py-3.5"
+									class="xm-editor-textarea w-full flex-1 resize-none border-0 bg-transparent px-4 pt-3 xm-text-primary placeholder:text-[var(--xm-text-muted)] {keyboardState.open
+										? 'min-h-0 pb-12'
+										: 'min-h-[180px] pb-4'} md:min-h-[240px] md:rounded-xl md:border md:border-[var(--xm-divider)] md:bg-[var(--xm-surface-subtle)]/35 md:px-4 md:py-3.5"
 								></textarea>
 								<div
 									class="mt-1.5 flex shrink-0 items-center justify-between gap-2 px-0.5 text-[11px] xm-text-muted tabular-nums"
@@ -2269,7 +2289,7 @@
 					? 'pb-1'
 					: 'pb-[calc(var(--xm-safe-bottom,0px)+0.5rem)]'}"
 			>
-				{#if !isCommentMode}
+				{#if !isCommentMode && !keyboardState.open}
 					<div
 						class="flex min-w-0 flex-nowrap items-center justify-between gap-2 border-b border-[var(--xm-divider)] px-3 py-1.5"
 					>

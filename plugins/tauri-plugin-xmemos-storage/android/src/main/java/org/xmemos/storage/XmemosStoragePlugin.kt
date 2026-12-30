@@ -50,10 +50,14 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsAnimation
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.ActivityResult
+import androidx.appcompat.app.AppCompatActivity
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
@@ -439,41 +443,101 @@ class XmemosStoragePlugin(private val activity: Activity) : Plugin(activity) {
     @Volatile
     private var pendingShortcutMemoUid: String? = null
 
+    private val isWindowInsetsBridgeInstalled = AtomicBoolean(false)
+
     @Volatile
-    private var lastInsetsJs: String? = null
+    private var lastInsetsKey: String? = null
+
+    private fun syncWindowInsets(webView: WebView, force: Boolean = false) {
+        val rootInsets = ViewCompat.getRootWindowInsets(webView)
+            ?: ViewCompat.getRootWindowInsets(activity.window.decorView)
+            ?: return
+        val bars = rootInsets.getInsets(
+            WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+        )
+        val imeVisible = rootInsets.isVisible(WindowInsetsCompat.Type.ime())
+        val imeInsets = rootInsets.getInsets(WindowInsetsCompat.Type.ime())
+        val density = webView.resources.displayMetrics.density.coerceAtLeast(1f)
+        val topDp = Math.round(bars.top / density)
+        val bottomDp = if (imeVisible) 0 else Math.round(bars.bottom / density)
+        val leftDp = Math.round(bars.left / density)
+        val rightDp = Math.round(bars.right / density)
+        val imeHeightDp = if (imeVisible) Math.round(imeInsets.bottom / density) else 0
+        val key = "$topDp,$bottomDp,$leftDp,$rightDp,$imeHeightDp,$imeVisible"
+        if (!force && key == lastInsetsKey) {
+            return
+        }
+        lastInsetsKey = key
+        val js = "(function(){try{var s=document.documentElement.style;" +
+            "s.setProperty('--xm-android-inset-top','${topDp}px');" +
+            "s.setProperty('--xm-android-inset-bottom','${bottomDp}px');" +
+            "s.setProperty('--xm-android-inset-left','${leftDp}px');" +
+            "s.setProperty('--xm-android-inset-right','${rightDp}px');" +
+            "s.setProperty('--xm-android-ime-height','${imeHeightDp}px');" +
+            "window.__xmLastAndroidIme={height:${imeHeightDp},visible:${imeVisible}};" +
+            "if(typeof window.__xmUpdateAndroidInsets==='function'){window.__xmUpdateAndroidInsets(${topDp},${bottomDp},${leftDp},${rightDp},${imeHeightDp},${imeVisible});}" +
+            "}catch(e){}})()"
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            webView.evaluateJavascript(js, null)
+        } else {
+            webView.post { webView.evaluateJavascript(js, null) }
+        }
+    }
 
     private fun installWindowInsetsBridge(webView: WebView) {
         val webViewRef = WeakReference(webView)
-        ViewCompat.setOnApplyWindowInsetsListener(webView) { v, windowInsets ->
-            val bars = windowInsets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
-            )
-            val imeVisible = windowInsets.isVisible(WindowInsetsCompat.Type.ime())
-            val density = v.resources.displayMetrics.density.coerceAtLeast(1f)
-            val topDp = Math.round(bars.top / density)
-            val bottomDp = if (imeVisible) 0 else Math.round(bars.bottom / density)
-            val leftDp = Math.round(bars.left / density)
-            val rightDp = Math.round(bars.right / density)
-            val js = "(function(){try{var s=document.documentElement.style;" +
-                "s.setProperty('--xm-android-inset-top','${topDp}px');" +
-                "s.setProperty('--xm-android-inset-bottom','${bottomDp}px');" +
-                "s.setProperty('--xm-android-inset-left','${leftDp}px');" +
-                "s.setProperty('--xm-android-inset-right','${rightDp}px');" +
-                "}catch(e){}})()"
-            lastInsetsJs = js
-            (v as? WebView)?.let { target ->
-                target.post { target.evaluateJavascript(js, null) }
+        if (isWindowInsetsBridgeInstalled.compareAndSet(false, true)) {
+            webView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                webViewRef.get()?.let { syncWindowInsets(it, force = false) }
             }
-            windowInsets
+            webView.viewTreeObserver.addOnGlobalLayoutListener {
+                webViewRef.get()?.let { syncWindowInsets(it, force = false) }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                activity.window.decorView.setWindowInsetsAnimationCallback(
+                    object : WindowInsetsAnimation.Callback(DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+                        override fun onPrepare(animation: WindowInsetsAnimation) {
+                            super.onPrepare(animation)
+                            webViewRef.get()?.let { syncWindowInsets(it, force = false) }
+                        }
+
+                        override fun onProgress(
+                            insets: WindowInsets,
+                            runningAnimations: MutableList<WindowInsetsAnimation>
+                        ): WindowInsets {
+                            webViewRef.get()?.let { syncWindowInsets(it, force = false) }
+                            return insets
+                        }
+
+                        override fun onEnd(animation: WindowInsetsAnimation) {
+                            super.onEnd(animation)
+                            webViewRef.get()?.let { syncWindowInsets(it, force = false) }
+                        }
+                    }
+                )
+            }
+            webView.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) {
+                    webViewRef.get()?.let { syncWindowInsets(it, force = true) }
+                }
+
+                override fun onViewDetachedFromWindow(v: View) {
+                    // No-op; keep listener until WebView is collected.
+                }
+            })
         }
-        ViewCompat.requestApplyInsets(webView)
         val reinjectDelays = longArrayOf(0L, 150L, 500L, 1500L)
         for (delayMs in reinjectDelays) {
             webView.postDelayed({
-                val wv = webViewRef.get() ?: return@postDelayed
-                val js = lastInsetsJs ?: return@postDelayed
-                wv.evaluateJavascript(js, null)
+                webViewRef.get()?.let { syncWindowInsets(it, force = true) }
             }, delayMs)
+        }
+    }
+
+    override fun onResume(activity: AppCompatActivity) {
+        super.onResume(activity)
+        activeWebView?.get()?.let { wv ->
+            syncWindowInsets(wv, force = true)
         }
     }
 
