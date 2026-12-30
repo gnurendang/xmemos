@@ -146,4 +146,19 @@ impl<R: Runtime> XmemosStorage<R> {
             .map(|_| ())
             .map_err(Into::into)
     }
+
+    pub fn get_current_location(&self) -> Result<CurrentLocationResponse> {
+        self.0
+            .run_mobile_plugin("getCurrentLocation", ())
+            .map_err(Into::into)
+    }
+
+    pub fn open_geo_location(
+        &self,
+        req: OpenGeoLocationRequest,
+    ) -> Result<OpenGeoLocationResponse> {
+        self.0
+            .run_mobile_plugin("openGeoLocation", req)
+            .map_err(Into::into)
+    }
 }

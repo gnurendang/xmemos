@@ -588,3 +588,71 @@ pub async fn system_set_sticky_always_on_top(
         })
     }
 }
+
+/// Retrieves the current device location using the 100% FOSS native Android `LocationManager`.
+#[tauri::command]
+pub async fn system_get_current_location(
+    app: AppHandle,
+) -> Result<tauri_plugin_xmemos_storage::CurrentLocationResponse, String> {
+    #[cfg(mobile)]
+    {
+        let app_handle = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            app_handle
+                .xmemos_storage()
+                .get_current_location()
+                .map_err(|e| e.to_string())
+        })
+        .await
+        .map_err(|e| format!("Location task failed: {e}"))?
+    }
+    #[cfg(not(mobile))]
+    {
+        let _ = app;
+        Ok(tauri_plugin_xmemos_storage::CurrentLocationResponse {
+            ok: false,
+            latitude: None,
+            longitude: None,
+            accuracy: None,
+            provider: None,
+            error_code: Some("UNAVAILABLE".to_string()),
+            error_message: Some("Native GPS location is Android-only".to_string()),
+        })
+    }
+}
+
+/// Opens geographic coordinates with a native Android `geo:` intent (or OsmAnd/web fallback).
+#[tauri::command]
+pub async fn system_open_geo_location(
+    app: AppHandle,
+    latitude: f64,
+    longitude: f64,
+    label: String,
+) -> Result<tauri_plugin_xmemos_storage::OpenGeoLocationResponse, String> {
+    #[cfg(mobile)]
+    {
+        let app_handle = app.clone();
+        let req = tauri_plugin_xmemos_storage::OpenGeoLocationRequest {
+            latitude,
+            longitude,
+            label,
+        };
+        tauri::async_runtime::spawn_blocking(move || {
+            app_handle
+                .xmemos_storage()
+                .open_geo_location(req)
+                .map_err(|e| e.to_string())
+        })
+        .await
+        .map_err(|e| format!("Geo intent task failed: {e}"))?
+    }
+    #[cfg(not(mobile))]
+    {
+        let _ = (app, latitude, longitude, label);
+        Ok(tauri_plugin_xmemos_storage::OpenGeoLocationResponse {
+            ok: false,
+            opened_with: None,
+            error_message: Some("Native geo intent is Android-only".to_string()),
+        })
+    }
+}

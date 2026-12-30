@@ -318,4 +318,27 @@ impl<R: Runtime> XmemosStorage<R> {
     pub fn set_startup_theme(&self, _is_dark: bool) -> Result<()> {
         Ok(())
     }
+
+    pub fn get_current_location(&self) -> Result<CurrentLocationResponse> {
+        Ok(CurrentLocationResponse {
+            ok: false,
+            latitude: None,
+            longitude: None,
+            accuracy: None,
+            provider: None,
+            error_code: Some("UNAVAILABLE".to_string()),
+            error_message: Some("Native GPS location is Android-only".to_string()),
+        })
+    }
+
+    pub fn open_geo_location(
+        &self,
+        _req: OpenGeoLocationRequest,
+    ) -> Result<OpenGeoLocationResponse> {
+        Ok(OpenGeoLocationResponse {
+            ok: false,
+            opened_with: None,
+            error_message: Some("Native geo intent is Android-only".to_string()),
+        })
+    }
 }

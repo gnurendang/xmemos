@@ -202,9 +202,15 @@
 	// Smart context-aware right rail / macOS Inspector: shown on timeline/feed routes
 	let isSettingsRoute = $derived(currentPath === '/settings' || currentPath.startsWith('/settings/'));
 	let isFeedRoute = $derived(currentPath === '/' || currentPath === '/explore');
+	let supportsFullWidth = $derived(
+		isFeedRoute || currentPath.startsWith('/memo/') || currentPath === '/archived'
+	);
 	let isWideRoute = $derived(currentPath === '/resources');
 	let isFullCanvasRoute = $derived(currentPath === '/review' || currentPath === '/map');
-	let isExpandedFeed = $derived(isFeedRoute && feedDisplayState.isWideDesktopFeed);
+	let isExpandedFeed = $derived(
+		(isFeedRoute && feedDisplayState.isWideDesktopFeed) ||
+			(supportsFullWidth && feedDisplayState.fullWidth)
+	);
 	let rightRailVisible = $derived(
 		showRightRail ??
 			!(

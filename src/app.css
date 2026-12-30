@@ -574,6 +574,7 @@ body {
 
 /* Global WCAG 2.2 focus-visible indicator in base layer */
 @layer base {
+  button:not(:disabled), [role="button"]:not([aria-disabled="true"]), summary, a[href] { cursor: pointer; }
 	:where(a, button, input, textarea, select, [tabindex]):focus-visible {
 		outline: 1.5px solid var(--xm-focus-ring-subtle);
 		outline-offset: 1px;
@@ -625,10 +626,10 @@ body {
 	color: var(--xm-text-primary);
 }
 .xm-segment-btn-active {
-	background: var(--xm-segment-active-bg);
-	border-color: var(--xm-segment-active-border);
-	color: var(--xm-segment-active-text);
-	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+	background: var(--xm-accent-btn);
+	color: #ffffff;
+	border-color: transparent;
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
 }
 
 /* Suppress duplicate native WebKit/Chromium clear button on search inputs */
@@ -1228,7 +1229,7 @@ input[type='search']::-webkit-search-results-decoration {
 	background: #d6e6f5;
 }
 .xm-osm-map.xm-osm-dark.leaflet-container {
-	background: #111a26 !important;
+	background: #bfd9ec !important;
 }
 .xm-osm-map .leaflet-tile {
 	max-width: none !important;

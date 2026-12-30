@@ -143,8 +143,12 @@ impl AppState {
     /// and SQLite PRAGMA optimize) on a background thread after the app window is already interactive.
     pub fn run_background_startup_maintenance(&self) {
         const MAX_THUMBS_CACHE_BYTES: u64 = 48 * 1024 * 1024;
-        // Yield so cold-start Android flash I/O stays 100% dedicated to WebView + first SQLite query
-        std::thread::sleep(std::time::Duration::from_millis(1200));
+        // Yield so cold-start flash I/O stays 100% dedicated to WebView + first SQLite query
+        #[cfg(target_os = "android")]
+        let startup_delay_ms = 3000;
+        #[cfg(not(target_os = "android"))]
+        let startup_delay_ms = 1200;
+        std::thread::sleep(std::time::Duration::from_millis(startup_delay_ms));
 
         let _ = fs::create_dir_all(self.media_root.join("assets").join("avatars"));
         let _ = fs::create_dir_all(self.media_root.join("backups"));

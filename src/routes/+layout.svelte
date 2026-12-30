@@ -167,11 +167,12 @@
 		const bootShell = document.getElementById('xm-boot-shell');
 		if (bootShell) {
 			requestAnimationFrame(() => {
+				bootShell.style.transition = 'opacity 60ms ease-out';
 				bootShell.style.opacity = '0';
 				bootRemoveTimer = setTimeout(() => {
 					bootShell.remove();
 					bootRemoveTimer = null;
-				}, 140);
+				}, 70);
 			});
 		}
 
@@ -200,9 +201,9 @@
 				void preloadCode('/settings').catch(() => {});
 			};
 			if ('requestIdleCallback' in window) {
-				preloadIdleId = window.requestIdleCallback(runPreload, { timeout: 2500 });
+				preloadIdleId = window.requestIdleCallback(runPreload, { timeout: 3000 });
 			} else {
-				preloadTimer = setTimeout(runPreload, 2500);
+				preloadTimer = setTimeout(runPreload, 3000);
 			}
 		}
 

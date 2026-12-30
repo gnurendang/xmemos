@@ -34,7 +34,6 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -103,32 +102,40 @@ class XmemosEarlyStartupProvider : ContentProvider() {
     override fun onCreate(): Boolean {
         val appContext = context?.applicationContext ?: return true
 
+        // 1. Pre-warm Android MediaRoot & cached startup theme off the UI thread on a dedicated
+        // daemon thread so Rust's get_media_root() IPC never stalls behind Chromium startup.
+        Thread({
+            try {
+                XmemosStartupOptimizer.prewarmThemeCache(appContext)
+            } catch (_: Throwable) {
+                // Non-fatal prewarm
+            }
+            try {
+                resolveAndCacheMediaRoot(appContext)
+            } catch (_: Throwable) {
+                // Non-fatal prewarm
+            }
+        }, "xmemos-media-prewarm").apply {
+            isDaemon = true
+            start()
+        }
+
+        // 2. Official Jetpack WebKit asynchronous background-only WebView startup (Android Developers Dec 2026)
         val startupExecutor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
             Thread(runnable, "xmemos-early-startup").apply {
                 isDaemon = true
             }
         }
-        val remainingTasks = AtomicInteger(1)
-        fun taskDone() {
-            if (remainingTasks.decrementAndGet() == 0) {
-                startupExecutor.shutdown()
-            }
-        }
-
-        // 1. Official Jetpack WebKit asynchronous background-only WebView startup (Android Developers Dec 2026)
-        var webViewStarted = false
         val webViewDone = AtomicBoolean(false)
         fun finishWebView() {
             if (webViewDone.compareAndSet(false, true)) {
-                taskDone()
+                startupExecutor.shutdown()
             }
         }
         runCatching {
             val startUpConfig = WebViewStartUpConfig.Builder(startupExecutor)
                 .setShouldRunUiThreadStartUpTasks(false)
                 .build()
-            remainingTasks.incrementAndGet()
-            webViewStarted = true
             WebViewCompat.startUpWebView(
                 appContext,
                 startUpConfig,
@@ -143,20 +150,7 @@ class XmemosEarlyStartupProvider : ContentProvider() {
                 }
             )
         }.onFailure {
-            if (webViewStarted) {
-                finishWebView()
-            }
-        }
-
-        // 2. Pre-warm Android MediaRoot off the UI thread (deduplicated via CompletableFuture)
-        startupExecutor.execute {
-            try {
-                resolveAndCacheMediaRoot(appContext)
-            } catch (_: Throwable) {
-                // Non-fatal prewarm
-            } finally {
-                taskDone()
-            }
+            finishWebView()
         }
         return true
     }

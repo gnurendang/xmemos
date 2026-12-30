@@ -3,6 +3,22 @@
 All notable changes to **Xmemos** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.16] - 2026-12-30
+
+### Added
+- **Unified Konsta UI iOS Dropdowns (`IosSelect.svelte`, `TimelineDisplayPopover.svelte`):** Replaced raw HTML `<select>` controls with `<IosSelect>` (`fixed z-[90]`, `backStack` priority `90` above `TimelineDisplayPopover` `80`, `Escape` `stopPropagation()`, and `44px` mobile tap targets).
+- **100% FOSS Native Android GPS & OsmAnd Integration (`AndroidManifest.xml`, `XmemosStoragePlugin.kt`, `src-tauri/src/commands/system.rs`, `src/lib/utils/geolocation.ts`, `src/routes/map/+page.svelte`, `MemoLocationPicker.svelte`):** Added zero-GMS AOSP `LocationManager` / `LocationManagerCompat` positioning via `system_get_current_location` and native `system_open_geo_location` (`geo:` intent with OpenStreetMap web fallback on Android, direct OpenStreetMap web URL on Desktop), plus localized GPS/browser status messages.
+- **Event-Driven Memo Auto-Save (`src/lib/utils/memo-autosave.ts`, `src/lib/utils/memo-autosave.test.ts`, `MemoEditor.svelte`):** Added `MemoAutoSaveController` with a single-flight mutex and in-place `activeMemoId` create-to-update transition to prevent duplicate memos, skip `onSaved` on intermediate ticks, disable auto-save in `isCommentMode`, and provide status/retry controls across `en`, `id`, and `es`.
+
+### Fixed
+- **Bright Textured Offline Vector Map (`offline-world-data.ts`, `offline-vector-layer.ts`, `OsmMapCanvas.svelte`, `src/app.css`):** Improved offline vector atlas legibility and texture in both Light and Dark themes strictly through Canvas 2D fills (never CSS `filter` on Leaflet panes), and synced automatic offline fallback state back to `/map`.
+- **Memo Detail & Archived Display Parity (`AppShell.svelte`, `src/routes/memo/[uid]/+page.svelte`, `src/routes/archived/+page.svelte`):** Extended `supportsFullWidth` to cover `/`, `/explore`, `/memo/[uid]`, and `/archived`, and mounted `<TimelineDisplayMenu />` across all 4 routes.
+
+### Changed
+- **Theme-Accented Segmented Controls (`src/app.css`, `MemoEditor.svelte`):** Styled `.xm-segment-btn-active` with `var(--xm-accent-btn)` and `#ffffff` (`h-9 rounded-xl`) for visual parity with `Save Memo` across Light and Dark themes.
+- **Android Cold-Start & Startup IPC Optimization (`XmemosEarlyStartupProvider.kt`, `XmemosStartupOptimizer.kt`, `build.gradle.kts`, `src-tauri/build.rs`, `src-tauri/src/store/db/mod.rs`, `theme.svelte.ts`, `+layout.svelte`, `+page.svelte`):** Split media-root/prefs prewarm from `WebViewCompat.startUpWebView`, removed `offscreenPreRaster = true`, added `androidx.profileinstaller:profileinstaller` and 16 KB ELF alignment linker flags, tightened `xmemos_local.db` PRAGMAs, deduplicated `themeState.syncForAccount()` and `setWindowThemeBg()`, shortened `#xm-boot-shell` dismiss fade to `60ms`/`70ms`, and pushed idle route/editor preloads to `3000ms`.
+- Bumped version from `1.0.15` to `1.0.16` (`versionCode = 1000016`).
+
 ## [1.0.15] - 2026-12-30
 
 ### Fixed

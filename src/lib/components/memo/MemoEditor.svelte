@@ -23,7 +23,9 @@
 	import { i18n } from '#lib/i18n/index.svelte.ts';
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import {
+		AlertCircle,
 		Bold,
+		Check,
 		CheckSquare,
 		Clock,
 		Code,
@@ -37,6 +39,7 @@
 		Link2,
 		List,
 		ListOrdered,
+		Loader2,
 		Lock,
 		MapPin,
 		Maximize2,
@@ -101,6 +104,11 @@
 		type LinePrefixKind
 	} from '#lib/utils/markdown-editor.ts';
 	import { prepareSmartUpload } from '#lib/utils/media-compress.ts';
+	import {
+		MemoAutoSaveController,
+		type AutoSaveStatus,
+		type AutoSaveTrigger
+	} from '#lib/utils/memo-autosave.ts';
 	import MemoContent from './MemoContent.svelte';
 	import AttachmentGrid from '#lib/components/media/AttachmentGrid.svelte';
 	import AttachmentPreviewStrip, {
@@ -181,6 +189,63 @@
 	let previewContent = $state('');
 	let previewTimer: ReturnType<typeof setTimeout> | null = null;
 	let selectionRafId: number | null = null;
+
+	const AUTO_SAVE_PREF_KEY = 'xmemos.editor.autosave.v1';
+
+	function loadAutoSavePref(): boolean {
+		if (typeof window === 'undefined') return false;
+		try {
+			return window.localStorage.getItem(AUTO_SAVE_PREF_KEY) === 'true';
+		} catch {
+			return false;
+		}
+	}
+
+	function saveAutoSavePref(enabled: boolean): void {
+		if (typeof window === 'undefined') return;
+		try {
+			window.localStorage.setItem(AUTO_SAVE_PREF_KEY, enabled ? 'true' : 'false');
+		} catch {
+			// Ignore storage quota or private mode errors
+		}
+	}
+
+	let autoSaveEnabled = $state(false);
+	let autoSaveStatus = $state<AutoSaveStatus>('off');
+	let autoSaveError = $state<string | null>(null);
+	let activeMemoId = $state<number | null>(null);
+	let lastAutoSavedView = $state<MemoView | null>(null);
+	let lastPersistedView: MemoView | null = null;
+
+	const autoSave = new MemoAutoSaveController({
+		enabled: false,
+		canPersist: () =>
+			opened &&
+			!isCommentMode &&
+			!discarded &&
+			uploadingCount === 0 &&
+			(content.trim().length > 0 || attachedResources.length > 0),
+		persist: async () => {
+			await persistCurrentMemo(false);
+		},
+		onStatusChange: (status, err) => {
+			autoSaveStatus = status;
+			autoSaveError = err ?? null;
+		}
+	});
+
+	function scheduleAutoSave(trigger: AutoSaveTrigger, length = content.length): void {
+		if (!opened || isCommentMode) return;
+		autoSave.schedule(trigger, length);
+	}
+
+	function toggleAutoSave(): void {
+		if (isCommentMode) return;
+		const next = !autoSaveEnabled;
+		autoSaveEnabled = next;
+		saveAutoSavePref(next);
+		autoSave.setEnabled(next);
+	}
 
 	let isDesktopViewport = $state(
 		typeof window !== 'undefined' ? window.innerWidth >= 768 : false
@@ -301,8 +366,30 @@
 				windowBounds = clampEditorBounds(windowBounds, vw, vh);
 			}
 		};
+		const onVisibilityChange = (): void => {
+			if (
+				document.visibilityState === 'hidden' &&
+				opened &&
+				autoSaveEnabled &&
+				!isCommentMode &&
+				isDirty
+			) {
+				void autoSave.flush();
+			}
+		};
+		const onPageHide = (): void => {
+			if (opened && autoSaveEnabled && !isCommentMode && isDirty) {
+				void autoSave.flush();
+			}
+		};
 		window.addEventListener('resize', onResize);
-		return () => window.removeEventListener('resize', onResize);
+		document.addEventListener('visibilitychange', onVisibilityChange);
+		window.addEventListener('pagehide', onPageHide);
+		return () => {
+			window.removeEventListener('resize', onResize);
+			document.removeEventListener('visibilitychange', onVisibilityChange);
+			window.removeEventListener('pagehide', onPageHide);
+		};
 	});
 
 	const history = new EditorHistory({ content: '', start: 0, end: 0 }, 100);
@@ -427,6 +514,7 @@
 		selEnd = next.end;
 		history.push(next);
 		syncHistoryFlags();
+		scheduleAutoSave('input', next.content.length);
 		queueMicrotask(() => {
 			if (textareaEl) {
 				textareaEl.focus();
@@ -450,6 +538,7 @@
 		selStart = prev.start;
 		selEnd = prev.end;
 		syncHistoryFlags();
+		scheduleAutoSave('input', prev.content.length);
 		queueMicrotask(() => {
 			textareaEl?.focus();
 			textareaEl?.setSelectionRange(prev.start, prev.end);
@@ -465,6 +554,7 @@
 		selStart = next.start;
 		selEnd = next.end;
 		syncHistoryFlags();
+		scheduleAutoSave('input', next.content.length);
 		queueMicrotask(() => {
 			textareaEl?.focus();
 			textareaEl?.setSelectionRange(next.start, next.end);
@@ -493,6 +583,7 @@
 		locationLat = '';
 		locationLng = '';
 		locationPickerOpened = false;
+		scheduleAutoSave('discrete');
 	}
 
 	let customTimestampKind = $derived.by((): 'past' | 'future' | null => {
@@ -537,14 +628,37 @@
 		}
 	}
 
-	function requestClose(): void {
+	async function requestClose(): Promise<void> {
 		if (saving || closing) return;
+		if (autoSaveEnabled && !isCommentMode && (isDirty || autoSaveStatus === 'saving')) {
+			const ok = await autoSave.flush();
+			if (!ok && autoSaveStatus === 'error') {
+				return;
+			}
+			confirmDiscard = false;
+			closing = true;
+			autoSave.cancel();
+			if (lastAutoSavedView) {
+				onSaved?.(lastAutoSavedView);
+			}
+			onClose();
+			return;
+		}
+		if (autoSaveEnabled && !isCommentMode && lastAutoSavedView && !isDirty) {
+			confirmDiscard = false;
+			closing = true;
+			autoSave.cancel();
+			onSaved?.(lastAutoSavedView);
+			onClose();
+			return;
+		}
 		if (isDirty) {
 			confirmDiscard = true;
 			return;
 		}
 		confirmDiscard = false;
 		closing = true;
+		autoSave.cancel();
 		onClose();
 	}
 
@@ -552,12 +666,13 @@
 		if (saving || closing) return;
 		closing = true;
 		discarded = true;
+		autoSave.cancel();
 		if (draftTimer) {
 			clearTimeout(draftTimer);
 			draftTimer = null;
 		}
 		confirmDiscard = false;
-		if (!editingMemo && !parentMemoId) {
+		if (!editingMemo && !parentMemoId && activeMemoId === null) {
 			try {
 				await memoApi.saveDraft('', visibility, [], []);
 			} catch {
@@ -621,10 +736,19 @@
 	let draftTimer: ReturnType<typeof setTimeout> | null = null;
 
 	onDestroy(() => {
+		autoSave.cancel();
 		if (draftTimer) {
 			clearTimeout(draftTimer);
 			draftTimer = null;
-			if (!editingMemo && !parentMemoId && !discarded && !saving && content.trim().length > 0) {
+			if (
+				!editingMemo &&
+				!parentMemoId &&
+				activeMemoId === null &&
+				!autoSaveEnabled &&
+				!discarded &&
+				!saving &&
+				content.trim().length > 0
+			) {
 				const resourceIds = attachedResources.map((r) => r.id);
 				void memoApi.saveDraft(content, visibility, resourceIds, []).catch(() => {});
 			}
@@ -655,6 +779,11 @@
 			uploadValidationError = null;
 			selStart = 0;
 			selEnd = 0;
+			autoSaveEnabled = loadAutoSavePref();
+			activeMemoId = curEditing ? curEditing.memo.id : null;
+			lastAutoSavedView = null;
+			lastPersistedView = null;
+			autoSave.reset(!isCommentMode && autoSaveEnabled);
 
 			void systemApi
 				.listSettings()
@@ -760,9 +889,9 @@
 		});
 	});
 
-	// Autosave draft to xmemos_local.db when composing a new memo
+	// Autosave draft to xmemos_local.db when composing a new memo (paused when Auto-Save is active or already persisted)
 	$effect(() => {
-		if (!opened || editingMemo || parentMemoId) return;
+		if (!opened || editingMemo || parentMemoId || activeMemoId !== null || autoSaveEnabled) return;
 		const currentContent = content;
 		const currentVis = visibility;
 		const currentResKey = resourceIdsKey;
@@ -949,6 +1078,7 @@
 					localPreviewUrls = next;
 				}
 				attachedResources = [...attachedResources, res];
+				scheduleAutoSave('discrete');
 				toastState.show(`Attached ${res.filename}`, 'success');
 			} catch (err) {
 				if (objectUrl) URL.revokeObjectURL(objectUrl);
@@ -1009,6 +1139,7 @@
 					});
 					updateUploadItem(uploadId, { percent: 100 });
 					attachedResources = [...attachedResources, res];
+					scheduleAutoSave('discrete');
 					toastState.show(`Attached ${res.filename}`, 'success');
 				} catch (err) {
 					const msg = err instanceof Error ? err.message : String(err);
@@ -1059,11 +1190,13 @@
 	function handleRemoveAttachment(resourceId: number): void {
 		revokePreviewUrl(resourceId);
 		attachedResources = attachedResources.filter((r) => r.id !== resourceId);
+		scheduleAutoSave('discrete');
 	}
 
 	function handleTextareaInput(): void {
 		syncSelection();
 		scheduleTypingHistory();
+		scheduleAutoSave('input', content.length);
 	}
 
 	function handleEditorKeydown(event: KeyboardEvent): void {
@@ -1189,6 +1322,71 @@
 		}
 	}
 
+	async function persistCurrentMemo(isManual: boolean): Promise<MemoView> {
+		const snapshotBeforePersist = captureSnapshot();
+		const parsedTs =
+			useCustomTimestamp && customDateStr ? parseLocalDateTimeInput(customDateStr) : undefined;
+		const createdTs = parsedTs !== undefined && !Number.isNaN(parsedTs) ? parsedTs : undefined;
+		const resourceIds = attachedResources.map((r) => r.id);
+
+		let finalLocation = parsedLocation ? { ...parsedLocation } : undefined;
+		if (isManual && finalLocation && isCoordinateOnlyLabel(finalLocation.placeholder)) {
+			const resolved = await reverseGeocodeNearestPlace(
+				finalLocation.latitude,
+				finalLocation.longitude,
+				i18n.bcp47
+			);
+			if (resolved) {
+				finalLocation.placeholder = resolved;
+				locationLabel = resolved;
+				snapshotBeforePersist.locationLabel = resolved;
+			}
+		}
+
+		let saved: MemoView;
+		if (activeMemoId !== null) {
+			const timestampChanged = useCustomTimestamp && customDateStr !== originalDateStr;
+			saved = await memoApi.update({
+				id: activeMemoId,
+				content,
+				visibility,
+				createdTs: timestampChanged ? createdTs : undefined,
+				location: finalLocation,
+				clearLocation: hadOriginalLocation && !parsedLocation,
+				resourceIds
+			});
+			memosState.replaceItem(saved);
+			if (timestampChanged && customDateStr) {
+				originalDateStr = customDateStr;
+			}
+			hadOriginalLocation = Boolean(finalLocation);
+		} else if (parentMemoId) {
+			saved = await memoApi.create({
+				content,
+				visibility,
+				resourceIds,
+				parentMemoId
+			});
+		} else {
+			saved = await memosState.createMemo({
+				content,
+				visibility,
+				createdTs: Number.isNaN(createdTs) ? undefined : createdTs,
+				location: finalLocation,
+				resourceIds
+			});
+			activeMemoId = saved.memo.id;
+			await memoApi.saveDraft('', visibility, [], []).catch(() => {});
+			originalDateStr = customDateStr || formatLocalDateTimeInput(saved.memo.createdTs);
+			hadOriginalLocation = Boolean(finalLocation);
+		}
+
+		lastPersistedView = saved;
+		lastAutoSavedView = saved;
+		initialSnapshot = snapshotBeforePersist;
+		return saved;
+	}
+
 	async function handleSubmit(): Promise<void> {
 		if (uploadingCount > 0) {
 			toastState.show('Please wait for attachments to finish uploading', 'info');
@@ -1198,64 +1396,26 @@
 			toastState.show('Write something or attach media first', 'info');
 			return;
 		}
+		const wasExistingEdit = Boolean(editingMemo);
 		saving = true;
 		try {
-			const parsedTs =
-				useCustomTimestamp && customDateStr ? parseLocalDateTimeInput(customDateStr) : undefined;
-			const createdTs = parsedTs !== undefined && !Number.isNaN(parsedTs) ? parsedTs : undefined;
-			const resourceIds = attachedResources.map((r) => r.id);
-
-			let finalLocation = parsedLocation ? { ...parsedLocation } : undefined;
-			if (finalLocation && isCoordinateOnlyLabel(finalLocation.placeholder)) {
-				const resolved = await reverseGeocodeNearestPlace(
-					finalLocation.latitude,
-					finalLocation.longitude,
-					i18n.bcp47
-				);
-				if (resolved) {
-					finalLocation.placeholder = resolved;
-					locationLabel = resolved;
-				}
-			}
-
-			let saved: MemoView;
-			if (editingMemo) {
-				const timestampChanged = useCustomTimestamp && customDateStr !== originalDateStr;
-				saved = await memoApi.update({
-					id: editingMemo.memo.id,
-					content,
-					visibility,
-					createdTs: timestampChanged ? createdTs : undefined,
-					location: finalLocation,
-					clearLocation: hadOriginalLocation && !parsedLocation,
-					resourceIds
-				});
-				memosState.replaceItem(saved);
+			await autoSave.runManualSave();
+			const saved = lastPersistedView;
+			if (wasExistingEdit) {
 				toastState.show(i18n.t('editor.updated'), 'success');
 			} else if (parentMemoId) {
-				saved = await memoApi.create({
-					content,
-					visibility,
-					resourceIds,
-					parentMemoId
-				});
 				toastState.show('Comment posted', 'success');
 			} else {
-				saved = await memosState.createMemo({
-					content,
-					visibility,
-					createdTs: Number.isNaN(createdTs) ? undefined : createdTs,
-					location: finalLocation,
-					resourceIds
-				});
-				await memoApi.saveDraft('', visibility, [], []).catch(() => {});
 				toastState.show('Memo saved offline', 'success');
 			}
+			autoSave.cancel();
 			content = '';
 			attachedResources = [];
 			confirmDiscard = false;
 			revokeAllPreviewUrls();
-			onSaved?.(saved);
+			if (saved) {
+				onSaved?.(saved);
+			}
 			onClose();
 		} catch (err) {
 			toastState.show(err instanceof Error ? err.message : String(err), 'error');
@@ -1514,6 +1674,60 @@
 	</div>
 {/snippet}
 
+{#snippet autoSaveControls(compact: boolean)}
+	<div class="flex min-w-0 items-center gap-1.5">
+		<button
+			type="button"
+			aria-pressed={autoSaveEnabled}
+			title={i18n.t(autoSaveEnabled ? 'editor.autoSaveOn' : 'editor.autoSave')}
+			class="inline-flex shrink-0 items-center gap-1.5 rounded-xl border font-semibold transition-colors cursor-pointer {compact
+				? 'h-8 px-2 text-[11px]'
+				: 'h-9 px-2.5 text-xs'} {autoSaveEnabled
+				? 'border-[var(--xm-accent-border)] bg-[var(--xm-accent-soft)] xm-text-accent'
+				: 'border-[var(--xm-divider)] bg-[var(--xm-surface-subtle)] xm-text-secondary hover:bg-[var(--xm-surface-hover)] hover:text-[var(--xm-text-primary)]'}"
+			onclick={toggleAutoSave}
+		>
+			<span
+				class="h-1.5 w-1.5 shrink-0 rounded-full {autoSaveEnabled
+					? 'bg-[var(--xm-accent-btn)]'
+					: 'bg-[var(--xm-text-muted)] opacity-60'}"
+				aria-hidden="true"
+			></span>
+			<span class="whitespace-nowrap">
+				{i18n.t(autoSaveEnabled ? 'editor.autoSaveOn' : 'editor.autoSave')}
+			</span>
+		</button>
+
+		{#if autoSaveEnabled}
+			<span
+				class="inline-flex min-w-0 items-center gap-1 text-[11px] font-medium whitespace-nowrap"
+				role="status"
+				aria-live="polite"
+			>
+				{#if autoSaveStatus === 'saving'}
+					<Loader2 class="h-3 w-3 shrink-0 animate-spin xm-text-accent" aria-hidden="true" />
+					<span class="xm-text-secondary">{i18n.t('editor.autoSaveSaving')}</span>
+				{:else if autoSaveStatus === 'saved'}
+					<Check class="h-3 w-3 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+					<span class="text-emerald-700 dark:text-emerald-300">{i18n.t('editor.autoSaveSaved')}</span>
+				{:else if autoSaveStatus === 'error'}
+					<AlertCircle class="h-3 w-3 shrink-0 text-rose-600 dark:text-rose-400" aria-hidden="true" />
+					<span class="truncate text-rose-700 dark:text-rose-300" title={autoSaveError ?? ''}>
+						{i18n.t('editor.autoSaveFailed')}
+					</span>
+					<button
+						type="button"
+						class="shrink-0 rounded-md border border-rose-500/35 bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 hover:bg-rose-500/20 dark:text-rose-300 cursor-pointer"
+						onclick={() => void autoSave.retry()}
+					>
+						{i18n.t('editor.autoSaveRetry')}
+					</button>
+				{/if}
+			</span>
+		{/if}
+	</div>
+{/snippet}
+
 {#if opened}
 	<div class="fixed inset-0 z-[60]">
 		<div
@@ -1676,14 +1890,14 @@
 					<div
 						role="tablist"
 						aria-label="Editor view mode"
-						class="xm-segment-track inline-flex items-center gap-0.5 rounded-xl p-0.5"
+						class="xm-segment-track h-9 inline-flex items-center gap-0.5 rounded-xl p-[3px]"
 					>
 						<button
 							type="button"
 							role="tab"
 							aria-selected={editorTab === 'write'}
 							aria-controls="memo-editor-write-panel"
-							class="xm-segment-btn inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors cursor-pointer {editorTab ===
+							class="xm-segment-btn h-full inline-flex items-center gap-1.5 rounded-[9px] px-3 text-xs font-semibold transition-colors cursor-pointer {editorTab ===
 							'write'
 								? 'xm-segment-btn-active'
 								: ''}"
@@ -1697,7 +1911,7 @@
 							role="tab"
 							aria-selected={editorTab === 'split'}
 							aria-controls="memo-editor-write-panel"
-							class="xm-segment-btn hidden h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors cursor-pointer lg:inline-flex {editorTab ===
+							class="xm-segment-btn h-full hidden items-center gap-1.5 rounded-[9px] px-3 text-xs font-semibold transition-colors cursor-pointer lg:inline-flex {editorTab ===
 							'split'
 								? 'xm-segment-btn-active'
 								: ''}"
@@ -1714,7 +1928,7 @@
 							role="tab"
 							aria-selected={editorTab === 'preview'}
 							aria-controls="memo-editor-preview-panel"
-							class="xm-segment-btn inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors cursor-pointer {editorTab ===
+							class="xm-segment-btn h-full inline-flex items-center gap-1.5 rounded-[9px] px-3 text-xs font-semibold transition-colors cursor-pointer {editorTab ===
 							'preview'
 								? 'xm-segment-btn-active'
 								: ''}"
@@ -1848,6 +2062,9 @@
 									bind:value={content}
 									rows="8"
 									oninput={handleTextareaInput}
+									onblur={() => {
+										if (autoSaveEnabled && !isCommentMode) void autoSave.flush();
+									}}
 									onselect={syncSelection}
 									onclick={syncSelection}
 									onkeyup={syncSelection}
@@ -1940,7 +2157,10 @@
 										bind:longitude={locationLng}
 										bind:placeholder={locationLabel}
 										{parsedLocation}
-										onDone={() => (locationPickerOpened = false)}
+										onDone={() => {
+											locationPickerOpened = false;
+											scheduleAutoSave('discrete');
+										}}
 										onClear={clearLocation}
 									/>
 								{/await}
@@ -1985,7 +2205,10 @@
 								id="memo-custom-ts"
 								type="datetime-local"
 								bind:value={customDateStr}
-								oninput={() => (useCustomTimestamp = Boolean(customDateStr))}
+								oninput={() => {
+									useCustomTimestamp = Boolean(customDateStr);
+									scheduleAutoSave('timestamp');
+								}}
 								class="xm-input !w-auto !py-1.5 !text-xs tabular-nums"
 							/>
 							<button
@@ -2001,6 +2224,7 @@
 										useCustomTimestamp = false;
 										timestampEditorOpen = false;
 									}
+									scheduleAutoSave('timestamp');
 								}}
 							>
 								<RotateCcw class="h-3 w-3" aria-hidden="true" />
@@ -2019,10 +2243,10 @@
 			>
 				{#if !isCommentMode}
 					<div
-						class="flex items-center justify-between gap-2 border-b border-[var(--xm-divider)] px-3 py-1.5"
+						class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--xm-divider)] px-3 py-1.5"
 					>
 						<div
-							class="xm-segment-track inline-flex items-center gap-0.5 rounded-full p-0.5"
+							class="xm-segment-track h-11 min-w-0 inline-flex items-center gap-0.5 rounded-xl p-[3px]"
 							role="radiogroup"
 							aria-label="Visibility"
 						>
@@ -2031,11 +2255,14 @@
 									type="button"
 									role="radio"
 									aria-checked={visibility === vis}
-									class="xm-segment-btn inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors {visibility ===
+									class="xm-segment-btn h-full cursor-pointer inline-flex items-center justify-center gap-1 rounded-[9px] px-2 text-[11px] font-semibold whitespace-nowrap transition-colors {visibility ===
 									vis
 										? 'xm-segment-btn-active'
 										: ''}"
-									onclick={() => (visibility = vis as MemoVisibility)}
+									onclick={() => {
+										visibility = vis as MemoVisibility;
+										scheduleAutoSave('discrete');
+									}}
 								>
 									{#if vis === 'PRIVATE'}
 										<Lock class="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -2057,29 +2284,35 @@
 							{/each}
 						</div>
 
-						<button
-							type="button"
-							aria-expanded={timestampEditorOpen}
-							class="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-[var(--xm-divider)] bg-[var(--xm-surface-subtle)] px-2.5 text-[11px] font-medium {useCustomTimestamp
-								? 'border-[var(--xm-accent-border)] bg-[var(--xm-accent-soft)] xm-text-accent'
-								: 'xm-text-secondary'}"
-							onclick={() => {
-								if (!useCustomTimestamp && !customDateStr) {
-									customDateStr = formatCurrentLocalDateTimeInput();
-									useCustomTimestamp = true;
-								}
-								timestampEditorOpen = !timestampEditorOpen;
-							}}
-						>
-							<Clock class="h-3.5 w-3.5" aria-hidden="true" />
-							<span>
-								{customTimestampKind === 'past'
-									? i18n.t('editor.timestampPast')
-									: customTimestampKind === 'future'
-										? i18n.t('editor.timestampFuture')
-										: i18n.t('editor.timestampAuto')}
-							</span>
-						</button>
+						<div class="flex min-w-0 items-center gap-1.5">
+							<button
+								type="button"
+								aria-expanded={timestampEditorOpen}
+								class="inline-flex h-11 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-[var(--xm-divider)] bg-[var(--xm-surface-subtle)] px-3 text-[11px] font-medium {useCustomTimestamp
+									? 'border-[var(--xm-accent-border)] bg-[var(--xm-accent-soft)] xm-text-accent'
+									: 'xm-text-secondary'}"
+								onclick={() => {
+									if (!useCustomTimestamp && !customDateStr) {
+										customDateStr = formatCurrentLocalDateTimeInput();
+										useCustomTimestamp = true;
+									}
+									timestampEditorOpen = !timestampEditorOpen;
+								}}
+							>
+								<Clock class="h-3.5 w-3.5" aria-hidden="true" />
+								<span>
+									{customTimestampKind === 'past'
+										? i18n.t('editor.timestampPast')
+										: customTimestampKind === 'future'
+											? i18n.t('editor.timestampFuture')
+											: i18n.t('editor.timestampAuto')}
+								</span>
+							</button>
+						</div>
+
+						<div class="w-full">
+							{@render autoSaveControls(true)}
+						</div>
 					</div>
 				{/if}
 
@@ -2095,7 +2328,7 @@
 				<div class="flex min-w-0 items-center gap-2">
 					{#if !isCommentMode}
 						<div
-							class="xm-segment-track inline-flex items-center gap-0.5 rounded-full p-0.5"
+							class="xm-segment-track h-9 inline-flex items-center gap-0.5 rounded-xl p-[3px]"
 							role="radiogroup"
 							aria-label="Visibility"
 						>
@@ -2104,11 +2337,14 @@
 									type="button"
 									role="radio"
 									aria-checked={visibility === vis}
-									class="xm-segment-btn inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer {visibility ===
+									class="xm-segment-btn h-full inline-flex items-center gap-1.5 rounded-[9px] px-2.5 text-xs font-semibold transition-colors cursor-pointer {visibility ===
 									vis
 										? 'xm-segment-btn-active'
 										: ''}"
-									onclick={() => (visibility = vis as MemoVisibility)}
+									onclick={() => {
+										visibility = vis as MemoVisibility;
+										scheduleAutoSave('discrete');
+									}}
 								>
 									{#if vis === 'PRIVATE'}
 										<Lock class="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -2134,7 +2370,7 @@
 							type="button"
 							aria-expanded={timestampEditorOpen}
 							title={i18n.t('editor.customTimestamp')}
-							class="inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors cursor-pointer {useCustomTimestamp ||
+							class="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition-colors cursor-pointer {useCustomTimestamp ||
 							timestampEditorOpen
 								? 'border-[var(--xm-accent-border)] bg-[var(--xm-accent-soft)] xm-text-accent'
 								: 'border-[var(--xm-divider)] bg-[var(--xm-surface-subtle)] xm-text-secondary hover:bg-[var(--xm-surface-hover)]'}"
@@ -2155,6 +2391,8 @@
 										: i18n.t('editor.timestampAuto')}
 							</span>
 						</button>
+
+						{@render autoSaveControls(false)}
 					{/if}
 				</div>
 

@@ -56,6 +56,7 @@
 		onLocateMe?: () => void;
 		onSelectCluster?: (cluster: MapCluster) => void;
 		onDropPin?: (lat: number, lng: number) => void;
+		onOfflineFallbackChange?: (active: boolean) => void;
 	}
 
 	let {
@@ -70,7 +71,8 @@
 		locatingGps = false,
 		onLocateMe,
 		onSelectCluster,
-		onDropPin
+		onDropPin,
+		onOfflineFallbackChange
 	}: Props = $props();
 
 	let mapEl = $state<HTMLDivElement | null>(null);
@@ -250,6 +252,7 @@
 			if (!mapInst.hasLayer(offlineVectorLayer)) {
 				offlineVectorLayer.addTo(mapInst);
 			}
+			offlineVectorLayer.redraw();
 		} else {
 			if (offlineVectorLayer && mapInst.hasLayer(offlineVectorLayer)) {
 				mapInst.removeLayer(offlineVectorLayer);
@@ -265,7 +268,10 @@
 				{
 					offlineOnly: false,
 					onOnlineUnavailable: () => {
-						autoOfflineFallback = true;
+						if (!autoOfflineFallback) {
+							autoOfflineFallback = true;
+							onOfflineFallbackChange?.(true);
+						}
 					}
 				}
 			);
@@ -276,8 +282,9 @@
 	}
 
 	function handleOnline(): void {
-		if (!offlineOnly) {
+		if (!offlineOnly && autoOfflineFallback) {
 			autoOfflineFallback = false;
+			onOfflineFallbackChange?.(false);
 		}
 	}
 

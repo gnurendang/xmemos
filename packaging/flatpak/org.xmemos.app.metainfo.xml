@@ -50,8 +50,8 @@
   </description>
   <releases>
     <!-- Auto-synced from package.json and CHANGELOG.md via `pnpm version:sync` -->
-    <release version="1.0.15" date="2026-12-30">
-      <url type="details">https://github.com/gnurendang/xmemos/releases/tag/v1.0.15</url>
+    <release version="1.0.16" date="2026-12-30">
+      <url type="details">https://github.com/gnurendang/xmemos/releases/tag/v1.0.16</url>
     </release>
   </releases>
 </component>

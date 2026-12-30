@@ -21,7 +21,6 @@
 
 <script lang="ts">
 	import { onDestroy, onMount, tick, untrack } from 'svelte';
-	import { invoke, isTauri } from '@tauri-apps/api/core';
 	import { page } from '$app/state';
 	import { Button, Chip } from 'konsta/svelte';
 	import { Loader2, MapPin, Navigation, Plus, Search, WifiOff, X } from 'lucide-svelte';
@@ -38,7 +37,12 @@
 		searchPlaces,
 		type PlaceSearchResult
 	} from '#lib/utils/geocode.ts';
-	import { isDesktopTauri } from '#lib/utils/platform.ts';
+	import {
+		getCurrentPositionUnified,
+		openExternalMapLocation,
+		type GeoErrorCode
+	} from '#lib/utils/geolocation.ts';
+	import { isAndroidTauri } from '#lib/utils/platform.ts';
 	import AppShell from '#lib/components/layout/AppShell.svelte';
 	import OsmMapCanvas, { type MapCluster } from '#lib/components/map/OsmMapCanvas.svelte';
 	import MemoCard from '#lib/components/memo/MemoCard.svelte';
@@ -62,6 +66,8 @@
 	let loadSeq = 0;
 
 	let offlineOnly = $state(false);
+	let autoOfflineFallback = $state(false);
+	let effectiveOfflineOnly = $derived(offlineOnly || autoOfflineFallback);
 	let locatingGps = $state(false);
 
 	let searchQuery = $state('');
@@ -224,51 +230,35 @@
 		}
 	}
 
-	function handleLocateMe(): void {
+	function getGeoErrorToast(code?: GeoErrorCode): string {
+		if (code === 'PERMISSION_DENIED') return i18n.t('map.gpsPermissionDenied');
+		if (code === 'LOCATION_DISABLED') return i18n.t('map.gpsDisabled');
+		if (code === 'TIMEOUT') return i18n.t('map.gpsTimeout');
+		return i18n.t('map.gpsUnavailable');
+	}
+
+	async function handleLocateMe(): Promise<void> {
 		if (locatingGps) return;
-		if (typeof navigator === 'undefined' || !navigator.geolocation) {
-			toastState.show(i18n.t('map.gpsUnavailable'), 'error');
-			return;
-		}
 		locatingGps = true;
-		navigator.geolocation.getCurrentPosition(
-			(pos) => {
-				locatingGps = false;
-				const lat = Math.round(pos.coords.latitude * 1_000_000) / 1_000_000;
-				const lng = Math.round(pos.coords.longitude * 1_000_000) / 1_000_000;
-				handleDropPin(lat, lng);
+		try {
+			const res = await getCurrentPositionUnified();
+			if (res.ok && typeof res.latitude === 'number' && typeof res.longitude === 'number') {
+				handleDropPin(res.latitude, res.longitude);
 				void tick().then(() => {
 					mapCanvasRef?.fitAllResults();
 				});
-			},
-			() => {
-				locatingGps = false;
-				toastState.show(i18n.t('map.gpsUnavailable'), 'error');
-			},
-			{ enableHighAccuracy: true, timeout: 10_000, maximumAge: 60_000 }
-		);
+			} else {
+				toastState.show(getGeoErrorToast(res.errorCode), 'error');
+			}
+		} finally {
+			locatingGps = false;
+		}
 	}
 
-	function buildOsmAndGeoUrl(lat: number, lng: number, label: string): string {
-		const safeLabel = encodeURIComponent(label || `${lat.toFixed(5)}, ${lng.toFixed(5)}`);
-		return `geo:${lat},${lng}?q=${lat},${lng}(${safeLabel})`;
-	}
-
-	function openInOsmAnd(loc: MemoLocation): void {
-		const uri = buildOsmAndGeoUrl(loc.latitude, loc.longitude, loc.placeholder);
-		const webFallback = `https://www.openstreetmap.org/?mlat=${loc.latitude.toFixed(6)}&mlon=${loc.longitude.toFixed(6)}#map=15/${loc.latitude.toFixed(6)}/${loc.longitude.toFixed(6)}`;
-		if (isTauri()) {
-			void invoke('plugin:opener|open_url', { url: uri }).catch(() => {
-				if (isDesktopTauri()) {
-					void invoke('plugin:opener|open_url', { url: webFallback }).catch(() => {
-						window.open(webFallback, '_blank', 'noopener,noreferrer');
-					});
-				} else {
-					window.open(uri, '_blank', 'noopener,noreferrer');
-				}
-			});
-		} else {
-			window.open(webFallback, '_blank', 'noopener,noreferrer');
+	async function openInOsmAnd(loc: MemoLocation): Promise<void> {
+		const openedWith = await openExternalMapLocation(loc.latitude, loc.longitude, loc.placeholder);
+		if (openedWith === 'web' && isAndroidTauri()) {
+			toastState.show(i18n.t('map.openedInBrowser'), 'info');
 		}
 	}
 
@@ -418,6 +408,11 @@
 						}
 					}
 				})
+				.catch((err: unknown) => {
+					if (seq === loadSeq) {
+						toastState.show(err instanceof Error ? err.message : String(err), 'error');
+					}
+				})
 				.finally(() => {
 					if (seq === loadSeq) loading = false;
 				});
@@ -461,14 +456,14 @@
 
 			<button
 				type="button"
-				aria-pressed={offlineOnly}
-				class="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--xm-accent)] md:min-h-[34px] {offlineOnly
+				aria-pressed={effectiveOfflineOnly}
+				class="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--xm-accent)] md:min-h-[34px] {effectiveOfflineOnly
 					? 'border-[var(--xm-accent-border)] bg-[var(--xm-accent-soft)] text-[var(--xm-accent)]'
 					: 'border-[var(--xm-border)] bg-[var(--xm-surface)] text-[var(--xm-text-secondary)] hover:bg-[var(--xm-surface-subtle)] hover:text-[var(--xm-text-primary)]'}"
 				onclick={toggleDataSaver}
 			>
 				<WifiOff class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-				<span>{offlineOnly ? i18n.t('map.dataSaverActive') : i18n.t('map.dataSaver')}</span>
+				<span>{effectiveOfflineOnly ? i18n.t('map.dataSaverActive') : i18n.t('map.dataSaver')}</span>
 			</button>
 		</div>
 
@@ -601,6 +596,9 @@
 						onLocateMe={handleLocateMe}
 						onSelectCluster={handleSelectCluster}
 						onDropPin={handleDropPin}
+						onOfflineFallbackChange={(active) => {
+							autoOfflineFallback = active;
+						}}
 					/>
 				</div>
 
@@ -686,7 +684,7 @@
 									<Button
 										small
 										rounded
-										class="min-h-[44px] md:min-h-0"
+										class="min-h-[44px] md:min-h-[38px]"
 										onclick={() => openWriteHere(activeLoc)}
 									>
 										<Plus class="mr-1 h-3.5 w-3.5" aria-hidden="true" />
@@ -694,17 +692,14 @@
 									</Button>
 								</div>
 							{/if}
-							<Button
-								small
-								tonal
-								rounded
-								inline
-								class="min-h-[44px] md:min-h-0"
+							<button
+								type="button"
+								class="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full border border-[var(--xm-border)] bg-[var(--xm-surface-elevated)] px-4 text-xs font-semibold text-[var(--xm-text-primary)] transition-colors hover:bg-[var(--xm-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--xm-accent)] md:min-h-[38px]"
 								onclick={() => openInOsmAnd(activeLoc)}
 							>
-								<Navigation class="mr-1 h-3.5 w-3.5" aria-hidden="true" />
-								{i18n.t('map.openOsmAnd')}
-							</Button>
+								<Navigation class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+								<span>{i18n.t('map.openOsmAnd')}</span>
+							</button>
 						</div>
 					</aside>
 				{/if}

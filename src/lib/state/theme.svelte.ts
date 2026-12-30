@@ -77,9 +77,10 @@ class ThemeState {
 	accent = $state<AccentTheme>('blue');
 	systemPrefersDark = $state(false);
 	private activeAccountId: number | null = null;
+	private lastSyncedAccountKey: string | null = null;
 	private accentSyncSeq = 0;
 	private initialized = false;
-	private lastAppliedNativeDark: boolean | null = null;
+	private lastAppliedWindowDark: boolean | null = null;
 	private mediaQuery: MediaQueryList | null = null;
 	private mediaListener: ((e: MediaQueryListEvent) => void) | null = null;
 
@@ -147,8 +148,13 @@ class ThemeState {
 	 * (or Guest when signed out). Uses a monotonic sequence guard so rapid account switches
 	 * never race or overwrite another account's saved theme.
 	 */
-	syncForAccount(userId: number | null): void {
+	syncForAccount(userId: number | null, force = false): void {
+		const accountKey = accentDbPrefKey(userId);
+		if (!force && this.lastSyncedAccountKey === accountKey) {
+			return;
+		}
 		this.activeAccountId = userId;
+		this.lastSyncedAccountKey = accountKey;
 		const seq = ++this.accentSyncSeq;
 
 		let cached: AccentTheme = 'blue';
@@ -167,7 +173,7 @@ class ThemeState {
 		this.applyToDom();
 
 		void systemApi
-			.getLocalPref(accentDbPrefKey(userId))
+			.getLocalPref(accountKey)
 			.then((val) => {
 				if (seq !== this.accentSyncSeq || this.activeAccountId !== userId) return;
 				const resolved: AccentTheme = isValidAccentTheme(val) ? val : cached;
@@ -182,13 +188,18 @@ class ThemeState {
 				}
 				this.applyToDom();
 			})
-			.catch(() => {});
+			.catch(() => {
+				if (this.lastSyncedAccountKey === accountKey && this.activeAccountId === userId) {
+					this.lastSyncedAccountKey = null;
+				}
+			});
 	}
 
 	async setAccent(next: AccentTheme, userId?: number | null): Promise<void> {
 		if (!isValidAccentTheme(next)) return;
 		const targetUserId = userId !== undefined ? userId : this.activeAccountId;
 		this.activeAccountId = targetUserId;
+		this.lastSyncedAccountKey = accentDbPrefKey(targetUserId);
 		this.accentSyncSeq += 1;
 		this.accent = next;
 		if (typeof window !== 'undefined') {
@@ -243,8 +254,8 @@ class ThemeState {
 		root.dataset.glass = this.glass;
 		root.dataset.accent = this.accent;
 		root.style.colorScheme = dark ? 'dark' : 'light';
-		if (this.lastAppliedNativeDark !== dark) {
-			this.lastAppliedNativeDark = dark;
+		if (this.lastAppliedWindowDark !== dark) {
+			this.lastAppliedWindowDark = dark;
 			void systemApi.setWindowThemeBg(dark).catch(() => {});
 		}
 	}

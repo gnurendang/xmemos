@@ -28,6 +28,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use tauri::http::{header, Response, StatusCode};
+#[cfg(not(target_os = "android"))]
 use tauri::window::Color;
 use tauri::Manager;
 use tauri_plugin_xmemos_storage::XmemosStorageExt;
@@ -355,24 +356,29 @@ pub fn run() {
                 .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
 
             // Match native WebView background to persisted Light theme before first show
-            let saved_theme: Option<String> = app_state
-                .lock_local_db()
-                .ok()
-                .and_then(|local| {
-                    local
-                        .query_row(
-                            "SELECT value FROM local_pref WHERE key = 'theme_mode'",
-                            [],
-                            |r| r.get::<_, String>(0),
-                        )
-                        .ok()
-                });
-            let is_light_theme = saved_theme.as_deref() == Some("light");
-            if is_light_theme {
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.set_background_color(Some(Color(242, 242, 247, 255)));
+            // (On Android, XmemosStartupOptimizer.applyOnLoad() already applies it from SharedPreferences.)
+            #[cfg(not(target_os = "android"))]
+            let is_light_theme = {
+                let saved_theme: Option<String> = app_state
+                    .lock_local_db()
+                    .ok()
+                    .and_then(|local| {
+                        local
+                            .query_row(
+                                "SELECT value FROM local_pref WHERE key = 'theme_mode'",
+                                [],
+                                |r| r.get::<_, String>(0),
+                            )
+                            .ok()
+                    });
+                let is_light = saved_theme.as_deref() == Some("light");
+                if is_light {
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.set_background_color(Some(Color(242, 242, 247, 255)));
+                    }
                 }
-            }
+                is_light
+            };
 
             // Ensure frameless integrated macOS-style window header & restore saved Desktop bounds/fullscreen/maximize
             #[cfg(desktop)]
@@ -675,6 +681,8 @@ pub fn run() {
             commands::system::system_focus_main_memo,
             commands::system::system_focus_main_route,
             commands::system::system_set_sticky_always_on_top,
+            commands::system::system_get_current_location,
+            commands::system::system_open_geo_location,
             // Backup
             commands::backup::backup_export_db,
             commands::backup::backup_export_full,

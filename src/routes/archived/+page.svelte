@@ -36,6 +36,7 @@
 	import MemoEditor from '#lib/components/memo/MemoEditor.svelte';
 	import InfiniteScrollSentinel from '#lib/components/ui/InfiniteScrollSentinel.svelte';
 	import KonstaSkeleton from '#lib/components/ui/KonstaSkeleton.svelte';
+	import TimelineDisplayMenu from '#lib/components/ui/TimelineDisplayMenu.svelte';
 
 	const PAGE_SIZE = 20;
 
@@ -73,6 +74,10 @@
 			}
 			offset = nextOffset + batch.length;
 			hasMore = batch.length === PAGE_SIZE;
+		} catch (err: unknown) {
+			if (seq === requestSeq) {
+				toastState.show(err instanceof Error ? err.message : String(err), 'error');
+			}
 		} finally {
 			if (seq === requestSeq) {
 				loading = false;
@@ -139,6 +144,14 @@
 </script>
 
 <AppShell title={i18n.t('archived.title')} backHref="/" backLabel={i18n.t('nav.home')} showFab={false}>
+	{#snippet desktopLeftControls()}
+		<TimelineDisplayMenu sidebarMode />
+	{/snippet}
+
+	<div class="mb-3 flex justify-end lg:hidden">
+		<TimelineDisplayMenu />
+	</div>
+
 	{#if loading && items.length === 0}
 		<KonstaSkeleton variant="memo" count={3} label={i18n.t('common.loading')} />
 	{:else if items.length === 0}

@@ -220,3 +220,31 @@ pub struct SyncMemoWidgetRequest {
 pub struct SyncMemoWidgetResponse {
     pub updated_widgets: u32,
 }
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CurrentLocationResponse {
+    pub ok: bool,
+    pub latitude: Option<f64>,
+    pub longitude: Option<f64>,
+    pub accuracy: Option<f64>,
+    pub provider: Option<String>,
+    pub error_code: Option<String>,
+    pub error_message: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenGeoLocationRequest {
+    pub latitude: f64,
+    pub longitude: f64,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenGeoLocationResponse {
+    pub ok: bool,
+    pub opened_with: Option<String>,
+    pub error_message: Option<String>,
+}

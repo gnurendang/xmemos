@@ -23,6 +23,7 @@
 	import { Toggle } from 'konsta/svelte';
 	import { Columns2, Columns3, Infinity as InfinityIcon, List as ListIcon } from 'lucide-svelte';
 
+	import IosSelect from '#lib/components/ui/IosSelect.svelte';
 	import { i18n } from '#lib/i18n/index.svelte.ts';
 	import {
 		feedDisplayState,
@@ -41,6 +42,16 @@
 		{ id: '3', labelKey: 'feed.layout3', icon: Columns3 },
 		{ id: 'auto', labelKey: 'feed.layoutAuto', icon: InfinityIcon }
 	];
+
+	let orderByOptions = $derived<{ value: FeedOrderBy; label: string }[]>([
+		{ value: 'created_ts', label: i18n.t('feed.orderCreatedAt') },
+		{ value: 'updated_ts', label: i18n.t('feed.orderUpdatedAt') }
+	]);
+
+	let directionOptions = $derived<{ value: FeedOrderDirection; label: string }[]>([
+		{ value: 'desc', label: i18n.t('feed.directionNewest') },
+		{ value: 'asc', label: i18n.t('feed.directionOldest') }
+	]);
 
 	let anchor = $derived(feedDisplayState.popoverAnchor);
 
@@ -81,6 +92,7 @@
 	});
 
 	function handleWindowKeydown(event: KeyboardEvent): void {
+		if (event.defaultPrevented) return;
 		if (anchor && event.key === 'Escape') {
 			event.preventDefault();
 			feedDisplayState.closePopover();
@@ -123,7 +135,7 @@
 						type="button"
 						role="radio"
 						aria-checked={active}
-						class="{desktopOnly ? 'hidden md:inline-flex' : 'inline-flex'} xm-segment-btn h-8 cursor-pointer items-center justify-center gap-1 rounded-lg px-1.5 text-[11px] font-semibold transition-all {active
+						class="{desktopOnly ? 'hidden md:inline-flex' : 'inline-flex'} xm-segment-btn min-h-[44px] md:min-h-0 md:h-9 cursor-pointer items-center justify-center gap-1 rounded-[9px] px-1.5 text-[11px] font-semibold transition-all {active
 							? 'xm-segment-btn-active'
 							: ''}"
 						onclick={() => feedDisplayState.setLayout(opt.id)}
@@ -138,37 +150,31 @@
 		<!-- Order by and sort direction -->
 		<div class="space-y-2.5">
 			<div class="flex items-center justify-between gap-2">
-				<label for="xm-root-order-by" class="text-xs font-medium xm-text-secondary">
+				<span id="xm-root-order-by-label" class="text-xs font-medium xm-text-secondary">
 					{i18n.t('feed.orderBy')}
-				</label>
-				<select
+				</span>
+				<IosSelect
 					id="xm-root-order-by"
+					ariaLabelledby="xm-root-order-by-label"
 					value={feedDisplayState.orderBy}
-					onchange={(e) =>
-						feedDisplayState.setOrderBy((e.currentTarget as HTMLSelectElement).value as FeedOrderBy)}
-					class="xm-input !h-8 !w-[152px] !rounded-xl !px-2.5 !py-0 !text-xs font-medium"
-				>
-					<option value="created_ts">{i18n.t('feed.orderCreatedAt')}</option>
-					<option value="updated_ts">{i18n.t('feed.orderUpdatedAt')}</option>
-				</select>
+					options={orderByOptions}
+					onchange={(val) => feedDisplayState.setOrderBy(val)}
+					triggerClass="!w-[152px] shrink-0"
+				/>
 			</div>
 
 			<div class="flex items-center justify-between gap-2">
-				<label for="xm-root-direction" class="text-xs font-medium xm-text-secondary">
+				<span id="xm-root-direction-label" class="text-xs font-medium xm-text-secondary">
 					{i18n.t('feed.direction')}
-				</label>
-				<select
+				</span>
+				<IosSelect
 					id="xm-root-direction"
+					ariaLabelledby="xm-root-direction-label"
 					value={feedDisplayState.orderDirection}
-					onchange={(e) =>
-						feedDisplayState.setOrderDirection(
-							(e.currentTarget as HTMLSelectElement).value as FeedOrderDirection
-						)}
-					class="xm-input !h-8 !w-[152px] !rounded-xl !px-2.5 !py-0 !text-xs font-medium"
-				>
-					<option value="desc">{i18n.t('feed.directionNewest')}</option>
-					<option value="asc">{i18n.t('feed.directionOldest')}</option>
-				</select>
+					options={directionOptions}
+					onchange={(val) => feedDisplayState.setOrderDirection(val)}
+					triggerClass="!w-[152px] shrink-0"
+				/>
 			</div>
 		</div>
 

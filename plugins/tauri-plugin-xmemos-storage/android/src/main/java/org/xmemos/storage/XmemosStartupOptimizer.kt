@@ -23,15 +23,15 @@ import android.app.Activity
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
-import android.os.Build
 import android.webkit.WebSettings
 import android.webkit.WebView
 
 /**
  * Native Kotlin first-frame startup optimizer for Android:
- * 1. Matches native Activity window & WebView background to Light/Dark mode before first paint.
- * 2. Tunes Android WebView caching & GPU pre-rasterization (`LOAD_DEFAULT`, `offscreenPreRaster`)
- *    for instant warm/cold reopen without blank-screen flashes.
+ * 1. Matches native Activity window & WebView background to Light/Dark mode before first paint,
+ *    using an in-memory cache prewarmed off the UI thread by [XmemosEarlyStartupProvider].
+ * 2. Tunes Android WebView caching (`LOAD_DEFAULT`, DOM storage) without `offscreenPreRaster`
+ *    so cold start avoids premature GPU rasterization stalls.
  *
  * Bounded cache & thumbnail LRU pruning (48 MiB cap) is handled solely by Rust's
  * `run_background_startup_maintenance` in `src-tauri/src/state.rs` to avoid concurrent I/O races.
@@ -40,7 +40,29 @@ internal object XmemosStartupOptimizer {
     private const val PREFS_NAME = "xmemos_startup_prefs"
     private const val KEY_THEME_DARK = "theme_dark"
 
+    @Volatile
+    private var cachedIsDark: Boolean? = null
+
+    private fun readPersistedThemeDark(context: Context): Boolean? {
+        return when (
+            context.applicationContext
+                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getInt(KEY_THEME_DARK, -1)
+        ) {
+            1 -> true
+            0 -> false
+            else -> null
+        }
+    }
+
+    fun prewarmThemeCache(context: Context) {
+        runCatching {
+            cachedIsDark = readPersistedThemeDark(context)
+        }
+    }
+
     fun persistThemeDark(context: Context, isDark: Boolean) {
+        cachedIsDark = isDark
         runCatching {
             context.applicationContext
                 .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -52,14 +74,12 @@ internal object XmemosStartupOptimizer {
 
     fun applyOnLoad(activity: Activity, webView: WebView) {
         runCatching {
-            val savedTheme = activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .getInt(KEY_THEME_DARK, -1)
-            val isNight = when (savedTheme) {
-                1 -> true
-                0 -> false
-                else -> (activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-                    Configuration.UI_MODE_NIGHT_YES
-            }
+            val isNight = cachedIsDark
+                ?: readPersistedThemeDark(activity)
+                ?: (
+                    (activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                        Configuration.UI_MODE_NIGHT_YES
+                )
             val bgColor = if (isNight) Color.BLACK else Color.rgb(242, 242, 247)
             activity.window?.decorView?.setBackgroundColor(bgColor)
             webView.setBackgroundColor(bgColor)
@@ -69,9 +89,6 @@ internal object XmemosStartupOptimizer {
             val settings = webView.settings
             settings.cacheMode = WebSettings.LOAD_DEFAULT
             settings.domStorageEnabled = true
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                settings.offscreenPreRaster = true
-            }
         }
     }
 }

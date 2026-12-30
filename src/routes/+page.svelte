@@ -52,11 +52,11 @@
 		if ('requestIdleCallback' in window) {
 			idleId = window.requestIdleCallback(() => {
 				void loadMemoEditor();
-			}, { timeout: 2500 });
+			}, { timeout: 3000 });
 		} else {
 			timer = setTimeout(() => {
 				void loadMemoEditor();
-			}, 2500);
+			}, 3000);
 		}
 		return () => {
 			if (idleId !== null && 'cancelIdleCallback' in window) {

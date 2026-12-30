@@ -38,6 +38,31 @@ export interface OfflineCity {
 	readonly minZoom: number;
 }
 
+export interface OfflineRegionLabel {
+	readonly name: string;
+	readonly lat: number;
+	readonly lng: number;
+	readonly minZoom: number;
+	readonly maxZoom: number;
+}
+
+export const OFFLINE_CONTINENT_LABELS: readonly OfflineRegionLabel[] = [
+	{ name: 'North America', lat: 46, lng: -101, minZoom: 2, maxZoom: 5 },
+	{ name: 'South America', lat: -15, lng: -58, minZoom: 2, maxZoom: 5 },
+	{ name: 'Europe', lat: 53, lng: 16, minZoom: 2, maxZoom: 5 },
+	{ name: 'Africa', lat: 4, lng: 20, minZoom: 2, maxZoom: 5 },
+	{ name: 'Asia', lat: 47, lng: 92, minZoom: 2, maxZoom: 5 },
+	{ name: 'Australia', lat: -25, lng: 134, minZoom: 2, maxZoom: 5 },
+	{ name: 'Antarctica', lat: -76, lng: 12, minZoom: 2, maxZoom: 5 }
+];
+
+export const OFFLINE_OCEAN_LABELS: readonly OfflineRegionLabel[] = [
+	{ name: 'Pacific Ocean', lat: 8, lng: -145, minZoom: 2, maxZoom: 4 },
+	{ name: 'Atlantic Ocean', lat: 24, lng: -40, minZoom: 2, maxZoom: 4 },
+	{ name: 'Indian Ocean', lat: -20, lng: 78, minZoom: 2, maxZoom: 4 },
+	{ name: 'Arctic Ocean', lat: 77, lng: 8, minZoom: 2, maxZoom: 4 }
+];
+
 export const OFFLINE_LANDMASSES: readonly OfflineLandmass[] = [
 	{
 		name: 'North America',
@@ -239,7 +264,7 @@ export const OFFLINE_LANDMASSES: readonly OfflineLandmass[] = [
 
 export const OFFLINE_CITIES: readonly OfflineCity[] = [
 	// Indonesia & Southeast Asia
-	{ name: 'Jakarta', lat: -6.2088, lng: 106.8456, minZoom: 3 },
+	{ name: 'Jakarta', lat: -6.2088, lng: 106.8456, minZoom: 2 },
 	{ name: 'Bandung', lat: -6.9175, lng: 107.6191, minZoom: 6 },
 	{ name: 'Surabaya', lat: -7.2575, lng: 112.7521, minZoom: 5 },
 	{ name: 'Yogyakarta', lat: -7.7956, lng: 110.3695, minZoom: 6 },
@@ -251,43 +276,43 @@ export const OFFLINE_CITIES: readonly OfflineCity[] = [
 	{ name: 'Balikpapan', lat: -1.2379, lng: 116.8529, minZoom: 6 },
 	{ name: 'Manado', lat: 1.4748, lng: 124.8421, minZoom: 6 },
 	{ name: 'Jayapura', lat: -2.5916, lng: 140.669, minZoom: 5 },
-	{ name: 'Singapore', lat: 1.3521, lng: 103.8198, minZoom: 3 },
+	{ name: 'Singapore', lat: 1.3521, lng: 103.8198, minZoom: 2 },
 	{ name: 'Kuala Lumpur', lat: 3.139, lng: 101.6869, minZoom: 4 },
-	{ name: 'Bangkok', lat: 13.7563, lng: 100.5018, minZoom: 4 },
+	{ name: 'Bangkok', lat: 13.7563, lng: 100.5018, minZoom: 2 },
 	{ name: 'Ho Chi Minh City', lat: 10.8231, lng: 106.6297, minZoom: 4 },
 	{ name: 'Manila', lat: 14.5995, lng: 120.9842, minZoom: 4 },
 	// Asia-Pacific
-	{ name: 'Tokyo', lat: 35.6762, lng: 139.6503, minZoom: 3 },
-	{ name: 'Seoul', lat: 37.5665, lng: 126.978, minZoom: 4 },
-	{ name: 'Beijing', lat: 39.9042, lng: 116.4074, minZoom: 3 },
+	{ name: 'Tokyo', lat: 35.6762, lng: 139.6503, minZoom: 2 },
+	{ name: 'Seoul', lat: 37.5665, lng: 126.978, minZoom: 2 },
+	{ name: 'Beijing', lat: 39.9042, lng: 116.4074, minZoom: 2 },
 	{ name: 'Shanghai', lat: 31.2304, lng: 121.4737, minZoom: 4 },
 	{ name: 'Taipei', lat: 25.033, lng: 121.5654, minZoom: 5 },
 	{ name: 'New Delhi', lat: 28.6139, lng: 77.209, minZoom: 3 },
-	{ name: 'Mumbai', lat: 19.076, lng: 72.8777, minZoom: 4 },
+	{ name: 'Mumbai', lat: 19.076, lng: 72.8777, minZoom: 2 },
 	{ name: 'Dubai', lat: 25.2048, lng: 55.2708, minZoom: 4 },
 	{ name: 'Riyadh', lat: 24.7136, lng: 46.6753, minZoom: 4 },
-	{ name: 'Sydney', lat: -33.8688, lng: 151.2093, minZoom: 3 },
+	{ name: 'Sydney', lat: -33.8688, lng: 151.2093, minZoom: 2 },
 	{ name: 'Melbourne', lat: -37.8136, lng: 144.9631, minZoom: 4 },
 	{ name: 'Auckland', lat: -36.8509, lng: 174.7645, minZoom: 4 },
 	// Europe & Africa
-	{ name: 'London', lat: 51.5072, lng: -0.1276, minZoom: 3 },
-	{ name: 'Paris', lat: 48.8566, lng: 2.3522, minZoom: 4 },
+	{ name: 'London', lat: 51.5072, lng: -0.1276, minZoom: 2 },
+	{ name: 'Paris', lat: 48.8566, lng: 2.3522, minZoom: 2 },
 	{ name: 'Berlin', lat: 52.52, lng: 13.405, minZoom: 4 },
 	{ name: 'Madrid', lat: 40.4168, lng: -3.7038, minZoom: 4 },
 	{ name: 'Rome', lat: 41.9028, lng: 12.4964, minZoom: 4 },
 	{ name: 'Istanbul', lat: 41.0082, lng: 28.9784, minZoom: 4 },
-	{ name: 'Moscow', lat: 55.7558, lng: 37.6173, minZoom: 3 },
-	{ name: 'Cairo', lat: 30.0444, lng: 31.2357, minZoom: 3 },
+	{ name: 'Moscow', lat: 55.7558, lng: 37.6173, minZoom: 2 },
+	{ name: 'Cairo', lat: 30.0444, lng: 31.2357, minZoom: 2 },
 	{ name: 'Lagos', lat: 6.5244, lng: 3.3792, minZoom: 4 },
 	{ name: 'Nairobi', lat: -1.2921, lng: 36.8219, minZoom: 4 },
-	{ name: 'Johannesburg', lat: -26.2041, lng: 28.0473, minZoom: 3 },
+	{ name: 'Johannesburg', lat: -26.2041, lng: 28.0473, minZoom: 2 },
 	// Americas
-	{ name: 'New York', lat: 40.7128, lng: -74.006, minZoom: 3 },
+	{ name: 'New York', lat: 40.7128, lng: -74.006, minZoom: 2 },
 	{ name: 'San Francisco', lat: 37.7749, lng: -122.4194, minZoom: 4 },
-	{ name: 'Los Angeles', lat: 34.0522, lng: -118.2437, minZoom: 4 },
+	{ name: 'Los Angeles', lat: 34.0522, lng: -118.2437, minZoom: 2 },
 	{ name: 'Toronto', lat: 43.6532, lng: -79.3832, minZoom: 4 },
 	{ name: 'Mexico City', lat: 19.4326, lng: -99.1332, minZoom: 3 },
 	{ name: 'Bogota', lat: 4.711, lng: -74.0721, minZoom: 4 },
-	{ name: 'Sao Paulo', lat: -23.5558, lng: -46.6396, minZoom: 3 },
+	{ name: 'Sao Paulo', lat: -23.5558, lng: -46.6396, minZoom: 2 },
 	{ name: 'Buenos Aires', lat: -34.6037, lng: -58.3816, minZoom: 3 }
 ];

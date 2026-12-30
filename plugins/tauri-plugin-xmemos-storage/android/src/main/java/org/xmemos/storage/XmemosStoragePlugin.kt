@@ -19,14 +19,22 @@
 
 package org.xmemos.storage
 
+import android.Manifest
 import android.app.Activity
 import android.appwidget.AppWidgetManager
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationManager
 import android.media.MediaScannerConnection
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.os.Bundle
 import android.graphics.Bitmap
@@ -51,10 +59,14 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
+import androidx.core.location.LocationManagerCompat
+import android.os.CancellationSignal
 import androidx.fragment.app.FragmentActivity
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
+import app.tauri.annotation.Permission
+import app.tauri.annotation.PermissionCallback
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
@@ -63,6 +75,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.lang.ref.WeakReference
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -145,7 +158,24 @@ class SetStartupThemeArgs {
     var isDark: Boolean = false
 }
 
-@TauriPlugin
+@InvokeArg
+class OpenGeoLocationArgs {
+    var latitude: Double = 0.0
+    var longitude: Double = 0.0
+    var label: String = ""
+}
+
+@TauriPlugin(
+    permissions = [
+        Permission(
+            strings = [
+                Manifest.permission.ACCESS_COARSE_LOCATION,
+                Manifest.permission.ACCESS_FINE_LOCATION,
+            ],
+            alias = "location",
+        ),
+    ],
+)
 class XmemosStoragePlugin(private val activity: Activity) : Plugin(activity) {
     companion object {
         internal const val ACTION_OPEN_MEMO_SHORTCUT = "org.xmemos.app.ACTION_OPEN_MEMO_SHORTCUT"
@@ -1145,6 +1175,216 @@ class XmemosStoragePlugin(private val activity: Activity) : Plugin(activity) {
             ret.put("mimeType", outcome.mimeType)
             ret.put("originalBytes", outcome.originalBytes)
             ret.put("outputBytes", outcome.outputBytes)
+            invoke.resolve(ret)
+        }
+    }
+
+    private fun hasLocationPermission(): Boolean {
+        val fine = ContextCompat.checkSelfPermission(
+            activity,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+        val coarse = ContextCompat.checkSelfPermission(
+            activity,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+        return fine || coarse
+    }
+
+    private fun locationAgeMs(location: Location): Long {
+        val elapsedMs = if (location.elapsedRealtimeNanos > 0L) {
+            (SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos) / 1_000_000L
+        } else {
+            System.currentTimeMillis() - location.time
+        }
+        return elapsedMs.coerceAtLeast(0L)
+    }
+
+    private fun resolveLocationSuccess(invoke: Invoke, loc: Location) {
+        val ret = JSObject()
+        ret.put("ok", true)
+        ret.put("latitude", loc.latitude)
+        ret.put("longitude", loc.longitude)
+        ret.put("accuracy", loc.accuracy.toDouble())
+        ret.put("provider", loc.provider ?: "unknown")
+        invoke.resolve(ret)
+    }
+
+    private fun resolveLocationError(invoke: Invoke, errorCode: String, errorMessage: String) {
+        val ret = JSObject()
+        ret.put("ok", false)
+        ret.put("errorCode", errorCode)
+        ret.put("errorMessage", errorMessage)
+        invoke.resolve(ret)
+    }
+
+    @Command
+    fun getCurrentLocation(invoke: Invoke) {
+        if (!hasLocationPermission()) {
+            requestPermissionForAlias("location", invoke, "locationPermissionsCallback")
+            return
+        }
+        fetchCurrentLocationInternal(invoke)
+    }
+
+    @PermissionCallback
+    private fun locationPermissionsCallback(invoke: Invoke) {
+        if (!hasLocationPermission()) {
+            resolveLocationError(invoke, "PERMISSION_DENIED", "Location permission denied")
+            return
+        }
+        fetchCurrentLocationInternal(invoke)
+    }
+
+    private fun fetchCurrentLocationInternal(invoke: Invoke) {
+        val lm = activity.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        if (lm == null) {
+            resolveLocationError(invoke, "UNAVAILABLE", "LocationManager service unavailable")
+            return
+        }
+        if (!LocationManagerCompat.isLocationEnabled(lm)) {
+            resolveLocationError(invoke, "LOCATION_DISABLED", "Location services are disabled")
+            return
+        }
+
+        val hasFine = ContextCompat.checkSelfPermission(
+            activity,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+
+        val enabledProviders = buildList {
+            if (
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                lm.allProviders.contains(LocationManager.FUSED_PROVIDER) &&
+                runCatching { lm.isProviderEnabled(LocationManager.FUSED_PROVIDER) }.getOrDefault(false)
+            ) {
+                add(LocationManager.FUSED_PROVIDER)
+            }
+            if (hasFine && runCatching { lm.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false)) {
+                add(LocationManager.GPS_PROVIDER)
+            }
+            if (runCatching { lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }.getOrDefault(false)) {
+                add(LocationManager.NETWORK_PROVIDER)
+            }
+        }
+
+        var freshest: Location? = null
+        for (provider in enabledProviders) {
+            val candidate = try {
+                @Suppress("MissingPermission")
+                lm.getLastKnownLocation(provider)
+            } catch (_: SecurityException) {
+                null
+            } catch (_: Exception) {
+                null
+            } ?: continue
+            if (freshest == null || locationAgeMs(candidate) < locationAgeMs(freshest)) {
+                freshest = candidate
+            }
+        }
+
+        if (freshest != null && locationAgeMs(freshest) < 120_000L) {
+            resolveLocationSuccess(invoke, freshest)
+            return
+        }
+
+        val primaryProvider = enabledProviders.firstOrNull()
+        if (primaryProvider == null) {
+            if (freshest != null) {
+                resolveLocationSuccess(invoke, freshest)
+            } else {
+                resolveLocationError(invoke, "UNAVAILABLE", "No enabled location provider available")
+            }
+            return
+        }
+
+        val settled = AtomicBoolean(false)
+        val cancellationSignal = CancellationSignal()
+        val handler = Handler(Looper.getMainLooper())
+        val timeoutRunnable = Runnable {
+            if (settled.compareAndSet(false, true)) {
+                cancellationSignal.cancel()
+                if (freshest != null) {
+                    resolveLocationSuccess(invoke, freshest)
+                } else {
+                    resolveLocationError(invoke, "TIMEOUT", "Location request timed out")
+                }
+            }
+        }
+        handler.postDelayed(timeoutRunnable, 12_000L)
+
+        try {
+            @Suppress("MissingPermission")
+            LocationManagerCompat.getCurrentLocation(
+                lm,
+                primaryProvider,
+                cancellationSignal,
+                ContextCompat.getMainExecutor(activity),
+            ) { loc ->
+                handler.removeCallbacks(timeoutRunnable)
+                if (!settled.compareAndSet(false, true)) return@getCurrentLocation
+                if (loc != null) {
+                    resolveLocationSuccess(invoke, loc)
+                } else if (freshest != null) {
+                    resolveLocationSuccess(invoke, freshest)
+                } else {
+                    resolveLocationError(invoke, "UNAVAILABLE", "Unable to determine current location")
+                }
+            }
+        } catch (e: Exception) {
+            handler.removeCallbacks(timeoutRunnable)
+            if (settled.compareAndSet(false, true)) {
+                if (freshest != null) {
+                    resolveLocationSuccess(invoke, freshest)
+                } else {
+                    resolveLocationError(
+                        invoke,
+                        "UNAVAILABLE",
+                        e.message ?: "Failed to request current location",
+                    )
+                }
+            }
+        }
+    }
+
+    @Command
+    fun openGeoLocation(invoke: Invoke) {
+        try {
+            val args = invoke.parseArgs(OpenGeoLocationArgs::class.java)
+            val latStr = String.format(Locale.US, "%.6f", args.latitude)
+            val lngStr = String.format(Locale.US, "%.6f", args.longitude)
+            val cleanLabel = args.label.trim()
+            val geoUri = if (cleanLabel.isNotEmpty()) {
+                val encodedLabel = Uri.encode(cleanLabel)
+                "geo:$latStr,$lngStr?q=$latStr,$lngStr($encodedLabel)"
+            } else {
+                "geo:$latStr,$lngStr?q=$latStr,$lngStr"
+            }
+
+            try {
+                val geoIntent = Intent(Intent.ACTION_VIEW, Uri.parse(geoUri)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                activity.startActivity(geoIntent)
+                val ret = JSObject()
+                ret.put("ok", true)
+                ret.put("openedWith", "geo")
+                invoke.resolve(ret)
+            } catch (_: ActivityNotFoundException) {
+                val webUri = "https://www.openstreetmap.org/?mlat=$latStr&mlon=$lngStr#map=16/$latStr/$lngStr"
+                val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse(webUri)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                activity.startActivity(webIntent)
+                val ret = JSObject()
+                ret.put("ok", true)
+                ret.put("openedWith", "web")
+                invoke.resolve(ret)
+            }
+        } catch (e: Exception) {
+            val ret = JSObject()
+            ret.put("ok", false)
+            ret.put("errorMessage", e.message ?: "Failed to open map")
             invoke.resolve(ret)
         }
     }

@@ -31,6 +31,7 @@
 		searchPlaces,
 		type PlaceSearchResult
 	} from '#lib/utils/geocode.ts';
+	import { getCurrentPositionUnified, type GeoErrorCode } from '#lib/utils/geolocation.ts';
 	import OsmMapCanvas from '#lib/components/map/OsmMapCanvas.svelte';
 
 	let {
@@ -168,28 +169,28 @@
 		}
 	}
 
-	function handleUseGps(): void {
+	function getGeoErrorToast(code?: GeoErrorCode): string {
+		if (code === 'PERMISSION_DENIED') return i18n.t('map.gpsPermissionDenied');
+		if (code === 'LOCATION_DISABLED') return i18n.t('map.gpsDisabled');
+		if (code === 'TIMEOUT') return i18n.t('map.gpsTimeout');
+		return i18n.t('map.gpsUnavailable');
+	}
+
+	async function handleUseGps(): Promise<void> {
 		if (locatingGps) return;
-		if (typeof navigator === 'undefined' || !navigator.geolocation) {
-			toastState.show(i18n.t('map.gpsUnavailable'), 'error');
-			return;
-		}
 		locatingGps = true;
-		navigator.geolocation.getCurrentPosition(
-			(pos) => {
-				locatingGps = false;
-				const lat = Math.round(pos.coords.latitude * 1_000_000) / 1_000_000;
-				const lng = Math.round(pos.coords.longitude * 1_000_000) / 1_000_000;
-				latitude = lat.toFixed(6);
-				longitude = lng.toFixed(6);
-				triggerReverseGeocode(lat, lng, 0);
-			},
-			() => {
-				locatingGps = false;
-				toastState.show(i18n.t('map.gpsUnavailable'), 'error');
-			},
-			{ enableHighAccuracy: true, timeout: 10_000, maximumAge: 60_000 }
-		);
+		try {
+			const res = await getCurrentPositionUnified();
+			if (res.ok && typeof res.latitude === 'number' && typeof res.longitude === 'number') {
+				latitude = res.latitude.toFixed(6);
+				longitude = res.longitude.toFixed(6);
+				triggerReverseGeocode(res.latitude, res.longitude, 0);
+			} else {
+				toastState.show(getGeoErrorToast(res.errorCode), 'error');
+			}
+		} finally {
+			locatingGps = false;
+		}
 	}
 
 	function handleSearchInput(): void {

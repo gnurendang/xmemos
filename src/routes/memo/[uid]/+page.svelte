@@ -36,6 +36,7 @@
 	import AppShell from '#lib/components/layout/AppShell.svelte';
 	import MemoCard from '#lib/components/memo/MemoCard.svelte';
 	import MemoEditor from '#lib/components/memo/MemoEditor.svelte';
+	import TimelineDisplayMenu from '#lib/components/ui/TimelineDisplayMenu.svelte';
 
 	let memoView = $state<MemoView | null>(null);
 	let comments = $state<MemoView[]>([]);
@@ -72,6 +73,14 @@
 </script>
 
 <AppShell title={i18n.t('memo.detailTitle')} backHref="/" backLabel={i18n.t('nav.home')} showFab={false}>
+	{#snippet desktopLeftControls()}
+		<TimelineDisplayMenu sidebarMode />
+	{/snippet}
+
+	<div class="mb-3 flex justify-end lg:hidden">
+		<TimelineDisplayMenu />
+	</div>
+
 	{#if loading}
 		<div class="flex justify-center py-12" role="status" aria-label="Loading memo details">
 			<Preloader />
