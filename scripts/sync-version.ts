@@ -17,8 +17,9 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 interface PackageJson {
 	version: string;
@@ -59,6 +60,84 @@ function parseSemVer(version: string): { major: number; minor: number; patch: nu
 		minor: Number(match[2]),
 		patch: Number(match[3])
 	};
+}
+
+export interface StaleDocHit {
+	file: string;
+	line: number;
+	match: string;
+}
+
+const README_VERSION_BADGE_REGEX =
+	/(\[!\[Version\]\(https:\/\/img\.shields\.io\/badge\/Version-)([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)(-[0-9A-Fa-f]{6}\)\]\(CHANGELOG\.md\))/;
+
+const STALE_DOC_VERSION_PATTERNS: readonly RegExp[] = [
+	/\bXmemos-v\d+\.\d+\.\d+\b/g,
+	/releases\/(?:download|tag)\/v\d+\.\d+\.\d+\b/g,
+	/\bversion="\d+\.\d+\.\d+"/g,
+	/\b(?:versionName|CurrentVersion):\s*\d+\.\d+\.\d+\b/g,
+	/\bcommit:\s*v\d+\.\d+\.\d+\b/g,
+	/\bLatest release:\**\s*`?v\d+\.\d+\.\d+\b/gi
+];
+
+export function syncReadmeVersionBadge(
+	content: string,
+	appVersion: string
+): { updated: string; currentVersion: string | null; matched: boolean } {
+	const match = README_VERSION_BADGE_REGEX.exec(content);
+	if (!match) {
+		return { updated: content, currentVersion: null, matched: false };
+	}
+	const currentVersion = match[2] ?? null;
+	if (currentVersion === appVersion) {
+		return { updated: content, currentVersion, matched: true };
+	}
+	const updated = content.replace(README_VERSION_BADGE_REGEX, `$1${appVersion}$3`);
+	return { updated, currentVersion, matched: true };
+}
+
+export function findStaleDocVersions(relativePath: string, content: string): StaleDocHit[] {
+	const hits: StaleDocHit[] = [];
+	const lines = content.split(/\r?\n/);
+	for (let i = 0; i < lines.length; i += 1) {
+		const lineText = lines[i];
+		if (lineText === undefined) {
+			continue;
+		}
+		for (const pattern of STALE_DOC_VERSION_PATTERNS) {
+			for (const match of lineText.matchAll(pattern)) {
+				hits.push({
+					file: relativePath,
+					line: i + 1,
+					match: match[0]
+				});
+			}
+		}
+	}
+	return hits;
+}
+
+function collectMarkdownFiles(dirPath: string): string[] {
+	let entries;
+	try {
+		entries = readdirSync(dirPath, { withFileTypes: true });
+	} catch (err) {
+		if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+			return [];
+		}
+		throw err;
+	}
+
+	const files: string[] = [];
+	for (const entry of entries) {
+		const fullPath = join(dirPath, entry.name);
+		if (entry.isDirectory()) {
+			files.push(...collectMarkdownFiles(fullPath));
+		} else if (entry.isFile() && entry.name.endsWith('.md')) {
+			files.push(fullPath);
+		}
+	}
+	return files;
 }
 
 export function computeVersionCode(version: string): number {
@@ -229,6 +308,48 @@ function run(): void {
 		}
 	}
 
+	// 6. Validate or sync README.md version badge
+	const readmePath = resolve(rootDir, 'README.md');
+	const readmeContent = readFileIfExists(readmePath);
+	if (readmeContent !== null) {
+		const { updated, currentVersion, matched } = syncReadmeVersionBadge(readmeContent, appVersion);
+		if (!matched) {
+			errors.push('Could not find Version badge in README.md.');
+		} else if (currentVersion !== appVersion) {
+			if (mode === 'sync') {
+				writeFileAtomic(readmePath, updated);
+				console.log(`Synced README.md version badge -> ${appVersion}`);
+			} else {
+				errors.push(
+					`README.md version badge "${currentVersion}" != package.json "${appVersion}". Run "pnpm version:sync".`
+				);
+			}
+		}
+	}
+
+	// 7. Scan CONTRIBUTING.md, SECURITY.md, and docs/**/*.md for stale hardcoded Xmemos versions
+	const docTargets = [
+		resolve(rootDir, 'CONTRIBUTING.md'),
+		resolve(rootDir, 'SECURITY.md'),
+		...collectMarkdownFiles(resolve(rootDir, 'docs'))
+	];
+	for (const docPath of docTargets) {
+		const docContent = readFileIfExists(docPath);
+		if (docContent === null) {
+			continue;
+		}
+		const relPath = relative(rootDir, docPath).replaceAll('\\', '/');
+		const hits = findStaleDocVersions(relPath, docContent);
+		for (const hit of hits) {
+			const message = `Stale hardcoded Xmemos version in ${hit.file}:${hit.line} ("${hit.match}") - use <VERSION> / v<VERSION> placeholder instead.`;
+			if (mode === 'sync') {
+				console.warn(`Warning: ${message}`);
+			} else {
+				errors.push(message);
+			}
+		}
+	}
+
 	if (errors.length > 0) {
 		console.error('Version check failed:\n' + errors.map((e) => `  - ${e}`).join('\n'));
 		process.exit(1);
@@ -239,4 +360,9 @@ function run(): void {
 	);
 }
 
-run();
+const isDirectRun =
+	typeof process.argv[1] === 'string' &&
+	import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
+if (isDirectRun) {
+	run();
+}

@@ -17,6 +17,6 @@
 
 ## 3. Cutting a Multi-Platform Release
 1. Update `"version"` ONLY in `package.json` and add the matching `## [X.Y.Z] - YYYY-MM-DD` section in `CHANGELOG.md`.
-2. Run `pnpm version:sync && pnpm version:check && pnpm license:apply && pnpm license:check && pnpm foss:check`.
+2. Run `pnpm version:sync && pnpm version:check && pnpm license:apply && pnpm license:check && pnpm foss:check`. (`version:sync` / `version:check` also syncs the `README.md` version badge and rejects stale hardcoded Xmemos release versions in evergreen `.md` files.)
 3. Verify `pnpm check && pnpm test && pnpm build` and `cd src-tauri && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked`.
 4. Commit, push, and trigger `.github/workflows/release.yml` manually via `workflow_dispatch`.

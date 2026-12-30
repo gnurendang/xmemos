@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- **Node.js**: `>= 22.17` (see `.node-version`)
+- **Node.js**: `22.17.0` pinned in `.node-version` for local and CI consistency (`package.json` `engines.node` requires `>=22.14.0`)
 - **pnpm**: `12.x` (`corepack enable`)
 - **Rust**: Pinned in `rust-toolchain.toml` (`1.100.0` + Android targets `aarch64-linux-android`, `armv7-linux-androideabi`, `x86_64-linux-android`)
 - **Java**: Temurin JDK 17
@@ -11,6 +11,8 @@
   ```bash
   sudo apt-get install -y pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev
   ```
+- **macOS Desktop Prerequisites**: Xcode Command Line Tools (`xcode-select --install`).
+- **Windows Desktop Prerequisites**: Visual Studio C++ Build Tools (MSVC) and the Microsoft Edge WebView2 Runtime.
 
 ## Environment Variables (Android)
 
@@ -37,6 +39,6 @@ pnpm tauri android dev
 # Open chrome://inspect/#devices in Chrome/Brave on your host machine
 
 # Run full validation suite
-pnpm version:check && pnpm license:check && pnpm check && pnpm test && pnpm build
-cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test
+pnpm version:check && pnpm license:check && pnpm foss:check && pnpm check && pnpm test && pnpm build
+cd src-tauri && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked
 ```

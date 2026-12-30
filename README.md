@@ -1,6 +1,6 @@
 # Xmemos
 
-[![Version](https://img.shields.io/badge/Version-1.0.13-0A84FF)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.0.14-0A84FF)](CHANGELOG.md)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 [![FOSS: 100% GMS-Free](https://img.shields.io/badge/GMS--Free-100%25_FOSS-1976D2?logo=fdroid&logoColor=white)](docs/FDROID.md)
 [![Offline-First](https://img.shields.io/badge/Offline--First-100%25_Local-047857)](docs/ARCHITECTURE.md)
@@ -18,7 +18,7 @@
 - **1:1 Official Memos SQLite Compatibility:** Uses the exact `memos_prod.db` schema of [Official FOSS Memos](https://usememos.com/). Export `.db` or `.xmemos` archives straight to/from a self-hosted Memos server with zero data loss.
 - **100% Offline Multi-User & Local App Lock:** Local `HOST`/`ADMIN`/`USER` roles with `bcrypt` hashes, `PRIVATE`/`PROTECTED`/`PUBLIC` isolation, quick account switching, and HOST/ADMIN-managed 6-digit PIN (+ Android `BiometricPrompt`).
 - **Persistent Desktop Sticky Notes & Android Widgets:** Pin memos as floating Desktop Sticky Notes (6 color palettes, Always-on-Top, rich Markdown/attachments) that persist position, size, color, and open state across OS restarts/shutdowns, plus native Desktop shortcuts (`.desktop`/`.lnk`/`.app`) and Android Home Screen widgets.
-- **Rich Markdown, Offline Map & Smart Media:** Lazy-loaded KaTeX math, 28-language PrismJS highlighting, nested `#tags`, monthly activity calendar, 60fps offline vector world map + cached OpenStreetMap + OsmAnd handoff, PNG Share Cards, and crash-proof image/video compression.
+- **Rich Markdown, Offline Map & Smart Media:** Lazy-loaded KaTeX math, 28-language PrismJS highlighting, nested `#tags`, monthly activity calendar, 60fps offline vector world map + cached OpenStreetMap + OsmAnd handoff, PNG Share Cards, and image/video compression with atomic writes.
 - **Atomic Dual-Mode Backup & Portable Mode:** Export `.db` (`VACUUM INTO`) or `.xmemos` (ZIP + SHA-256 manifest) via native OS/SAF File Manager dialogs. Supports `/Android/media/` on Android and self-contained `./data/` Portable Mode on Desktop.
 - **Multi-Language (i18n):** Instant switching between **English (`en`)**, **Bahasa Indonesia (`id`)**, and **Español (`es`)**.
 

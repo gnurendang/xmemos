@@ -2,7 +2,7 @@
 
 ## Svelte 5 & SvelteKit 3 (Strict)
 - Always use `<script lang="ts">` and Svelte 5 Runes (`$state`, `$derived`, `$effect`, `$props`, `$bindable`, `{#snippet ...}`, `{@render ...}`).
-- **Forbidden:** `export let`, `$:`, `createEventDispatcher`, `writable()`/`readable()`, `<slot>`, legacy `$lib` imports, deprecated `sveltekit({ alias })`, and SvelteKit 2 `goto()` options (`keepFocus`, `noScroll`, `replaceState`, `invalidateAll` — use `reset: false`, `replace: true`, `refreshAll: true`).
+- **Forbidden:** `export let`, `$:`, `createEventDispatcher`, `writable()`/`readable()`, `<slot>`, legacy `$lib` imports, deprecated `sveltekit({ alias })`, and SvelteKit 2 `goto()` options (`keepFocus`, `noScroll`, `replaceState`, `invalidateAll`; use `reset: false`, `replace: true`, `refreshAll: true`).
 - **Subpath Imports:** Use `#lib/*` from `package.json` `"imports"` with explicit extensions (`.ts`, `.svelte.ts`, `.svelte`). Do not override `compilerOptions.paths` in `tsconfig.json`.
 - **Safe `$effect` & Async Cleanup:** Wrap `$effect` bodies that read and write local `$state` in `untrack()`. Guard every async Tauri/DOM listener inside `onMount` with `let disposed = false;` and invoke the unlisten callback immediately if `disposed` is true when resolved.
 
@@ -25,3 +25,6 @@
 - Use strictly parameterized `rusqlite::params!` queries.
 - Enforce authentication, RBAC (`HOST`/`ADMIN`/`USER`), and visibility rules in Rust before touching SQLite.
 - Never add new crates to `Cargo.toml` without updating `Cargo.lock` (CI enforces `cargo --locked`).
+
+## Documentation
+- Zero em dashes (`antislop` R-02) and zero hardcoded release versions (`<VERSION>` / `v<VERSION>` placeholders only) in evergreen docs (`docs/**/*.md`, `CONTRIBUTING.md`, `SECURITY.md`).

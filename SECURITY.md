@@ -16,4 +16,4 @@ Xmemos adheres to the **Tauri v2 Brownfield Pattern** with least-privilege capab
 
 ## Reporting a Vulnerability
 
-Please report security issues responsibly via GitHub Security Advisories or by contacting the maintainers directly. Include steps to reproduce and affected versions. We aim to acknowledge reports within 48 hours.
+Please report security issues responsibly via [GitHub Security Advisories](https://github.com/gnurendang/xmemos/security/advisories/new) or by contacting the maintainers directly. Include steps to reproduce and affected versions. We aim to acknowledge reports within 48 hours.

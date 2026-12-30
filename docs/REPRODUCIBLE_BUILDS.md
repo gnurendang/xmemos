@@ -1,6 +1,6 @@
 # Deterministic & Reproducible Multi-Platform Builds
 
-Xmemos produces deterministic, auditable, and supply-chain-hardened release builds across **Android**, **GNU/Linux (AppImage & Flatpak)**, **Windows 10/11 (Offline Installer & Portable)**, and **macOS 12+**.
+Xmemos produces deterministic, verifiable release builds with pinned toolchains and SLSA provenance across **Android**, **GNU/Linux (AppImage, .deb & Flatpak)**, **Windows 10/11 (Offline Installer & Portable)**, and **macOS 12+**.
 
 ## Determinism & Supply-Chain Controls
 
@@ -14,6 +14,7 @@ Xmemos produces deterministic, auditable, and supply-chain-hardened release buil
 5. **Android APK Hygiene:** `dependenciesInfo { includeInApk = false; includeInBundle = false }`, `jniLibs.useLegacyPackaging = false` (16KB-aligned `.so`), `isPreserveFileTimestamps = false`, `isReproducibleFileOrder = true`, `zipalign -p 4`, and v2/v3-only `apksigner`.
 6. **Desktop Packaging Hygiene:**
    - **GNU/Linux AppImage (`x86_64`, `aarch64`):** Built on `ubuntu:22.04` (`glibc 2.35`), stripped, `bundleMediaFramework: false`.
+   - **GNU/Linux .deb (`x86_64`, `aarch64`):** Packaged as `Xmemos-v<VERSION>-linux-{x86_64,aarch64}.deb` on `ubuntu:22.04` (`glibc 2.35`) with stripped binaries.
    - **GNU/Linux Flatpak (`x86_64`, `aarch64`):** GNOME 51 sandbox (`--share=network` strictly CSP-scoped to FOSS OpenStreetMap tiles/geocoding; portal file dialogs; no `--filesystem=host`).
    - **Windows 10/11 (`x64`):** Offline NSIS LZMA installer (`webviewInstallMode: skip`) + `SOURCE_DATE_EPOCH`-normalized Portable `.zip` (`scripts/package-windows-portable.py`). Supports local `webview2\` Fixed Version Runtime on debloated/air-gapped PCs.
    - **macOS (`arm64`, `x64`):** Built via `--bundles app` and packaged mount-free with `ditto` + `hdiutil create -format UDZO` + `hdiutil verify`.
@@ -26,13 +27,14 @@ Xmemos produces deterministic, auditable, and supply-chain-hardened release buil
 ./scripts/verify-repro.sh aarch64
 
 # Verify SHA-256 checksums
-sha256sum -c --ignore-missing Xmemos-v1.0.4-SHA256SUMS.txt
+sha256sum -c --ignore-missing Xmemos-v<VERSION>-SHA256SUMS.txt
 
 # Verify Android APK signature & certificate fingerprints
-apksigner verify --verbose --print-certs Xmemos-v1.0.4-android-arm64-v8a-release.apk
+apksigner verify --verbose --print-certs Xmemos-v<VERSION>-android-arm64-v8a-release.apk
 
 # Verify GitHub SLSA Build Provenance attestation (public repositories)
-gh attestation verify Xmemos-v1.0.4-linux-x86_64.AppImage --repo <OWNER>/<REPO>
+gh attestation verify Xmemos-v<VERSION>-linux-x86_64.AppImage --repo gnurendang/xmemos
+gh attestation verify Xmemos-v<VERSION>-linux-x86_64.deb --repo gnurendang/xmemos
 ```
 
 ## Persistent Android Release Signing

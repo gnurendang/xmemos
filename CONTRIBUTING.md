@@ -16,8 +16,9 @@ Thank you for contributing to Xmemos!
 pnpm license:apply
 pnpm license:check
 pnpm version:check
+pnpm foss:check
 pnpm check
 pnpm test
 pnpm build
-cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo test
+cd src-tauri && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked
 ```

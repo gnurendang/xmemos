@@ -3,6 +3,16 @@
 All notable changes to **Xmemos** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.14] - 2026-12-30
+
+### Added
+- **Automated Documentation Version Sync & Drift Detection (`scripts/sync-version.ts`, `scripts/sync-version.test.ts`):** Extended version synchronization to update the `README.md` Shields.io version badge and detect stale hardcoded Xmemos release versions in evergreen `.md` files, backed by Vitest unit tests.
+
+### Changed
+- **FlatPark Guide Rewrite (`docs/FLATPARK.md`):** Rewrote `docs/FLATPARK.md` into a 10-section guide grounded in official FlatPark, Flatpak, and Tauri v2 specifications with clear role separation and version-agnostic placeholders.
+- **Repository-Wide Documentation Cleanup (`docs/FDROID.md`, `docs/REPRODUCIBLE_BUILDS.md`, `docs/DEVELOPMENT.md`, `docs/ARCHITECTURE.md`, `docs/DATABASE_COMPATIBILITY.md`, `CONTRIBUTING.md`, `SECURITY.md`, `README.md`, `AGENTS.md`, `docs/ai/*`):** Standardized evergreen docs on `<VERSION>` / `v<VERSION>` placeholders, removed em dashes and hype wording, deduplicated repeated `AGENTS.md` invariants, added permanent anti-version-drift guardrails, and updated the Release SOP in `docs/ai/TASK_PLAYBOOK.md`.
+- Bumped version from `1.0.13` to `1.0.14`.
+
 ## [1.0.13] - 2026-12-30
 
 ### Fixed

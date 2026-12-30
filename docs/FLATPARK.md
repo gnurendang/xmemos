@@ -1,51 +1,164 @@
-# Panduan Mendaftarkan Xmemos ke FlatPark
+# Panduan Distribusi & Pendaftaran Xmemos ke FlatPark
 
-Panduan langkah demi langkah ini menjelaskan cara mendaftarkan **Xmemos** (`org.xmemos.app`, mulai rilis **`v1.0.11`**) ke [FlatPark](https://flatpark.org/docs/), sebuah *remote* Flatpak bertanda tangan untuk aplikasi desktop Linux.
+Panduan ini mendokumentasikan cara memasang, mengemas, memvalidasi, mendaftarkan, dan memelihara **Xmemos** (`org.xmemos.app`) di [FlatPark](https://flatpark.org/docs/), yaitu *remote* Flatpak bertanda tangan untuk aplikasi desktop Linux. Dukungan ekspor `.deb` untuk jalur distribusi ini tersedia mulai rilis v1.0.11.
 
-## 1. Ringkasan & Mengapa `.deb` (Bukan `.flatpak`)
-
-FlatPark tidak memakai file `.flatpak` hasil build dari GitHub Releases. Sebagai gantinya, FlatPark memakai mekanisme **`extra-data`** bawaan Flatpak ([dokumentasi FlatPark](https://flatpark.org/docs/packagers/basics/)):
-
-1. FlatPark hanya membangun dan menghosting *wrapper* ringan (skrip, ikon, `.desktop`, `.metainfo.xml`, dan `apply_extra.sh`).
-2. Saat pengguna menjalankan `flatpak install flatpark org.xmemos.app`, Flatpak di komputer pengguna mengunduh paket resmi **`Xmemos-v{versi}-linux-{x86_64,aarch64}.deb`** (~4 MB) langsung dari GitHub Releases `gnurendang/xmemos`.
-3. Flatpak memverifikasi kecocokan `size` (ukuran byte) dan `sha256` file `.deb` tersebut.
-4. Setelah unduhan selesai, Flatpak menjalankan **`/app/bin/apply_extra`** secara *offline* di dalam sandbox untuk mengekstrak isi `.deb` ke atas runtime **`org.gnome.Platform//51`**.
-
-**Keuntungan memakai `.deb` dibanding `.AppImage`:**
-
-- **Unduhan jauh lebih kecil:** ~4 MB (`.deb`) dibanding ~80 MB (`.AppImage`).
-- **Tanpa stack `appimage-tools` tambahan:** Library GTK3 dan WebKitGTK 4.1 sudah tersedia dari `org.gnome.Platform//51`.
-- **Verifikasi ketat & transparan:** Setiap rilis diverifikasi dengan `size` + `sha256` di sisi pengguna.
-
-### Checklist Pra-Syarat (Terpenuhi Mulai `v1.0.11`)
-
-- [x] **App ID valid (reverse-DNS):** `org.xmemos.app` (sesuai `identifier` di `src-tauri/tauri.conf.json`).
-- [x] **Rilis publik multi-arsitektur:** Aset `x86_64` dan `aarch64` tersedia di `https://github.com/gnurendang/xmemos/releases` (status *Published*, bukan *draft*).
-- [x] **Pola nama aset konsisten:** `Xmemos-v{version}-linux-x86_64.deb` dan `Xmemos-v{version}-linux-aarch64.deb`.
-- [x] **Lisensi FOSS jelas:** `AGPL-3.0-or-later`.
-- [x] **Integritas & provenance:** Tersedia `Xmemos-v{version}-SHA256SUMS.txt` dan atestasi SLSA (`actions/attest-build-provenance@v4`).
-- [x] **Belum ada di Flathub:** Tidak ada konflik listing di Flathub.
+Dokumen ini memisahkan instruksi secara tegas berdasarkan peran: **Pengguna Akhir (End-User)**, **Pengemas FlatPark (Packager)**, dan **Pemelihara Xmemos (Maintainer)**.
 
 ---
 
-## 2. Cara 1 (Tercepat untuk Developer): Buka Issue di `flatpark/flatpark`
+## 1. Ringkasan & Perbedaan Jalur Distribusi Linux
 
-Jika Anda ingin tim FlatPark yang membuatkan resep paketnya, cukup buka *Issue* dari akun GitHub developer (`gnurendang`). Cara ini juga langsung menjadi bukti persetujuan *upstream* untuk mendapatkan lencana biru **`developer-approved`**.
+Xmemos menyediakan beberapa jalur distribusi Linux dengan mekanisme instalasi dan *entrypoint* yang berbeda:
 
-### Langkah-langkah
+| Jalur Distribusi | Sumber / Manifes | Mekanisme Pengemasan | Runtime / Dependensi | *Launcher* / `Exec` |
+| :--- | :--- | :--- | :--- | :--- |
+| **FlatPark (`extra-data`)** | `registry/org.xmemos.app/org.xmemos.app.yml` (repo `flatpark/flatpark`) | FlatPark menghosting *wrapper* ringan. Saat instalasi, Flatpak mengunduh `.deb` resmi langsung dari GitHub Releases, memverifikasi `size` dan `sha256`, lalu mengekstraknya secara *offline* melalui `apply_extra.sh`. | `org.gnome.Platform//51` (diunduh dari Flathub) | `Exec=xmemos-wrapper` (`/app/bin/xmemos-wrapper` -> `/app/extra/xmemos/usr/bin/xmemos`) |
+| **Flatpak Standalone (`.flatpak` dari CI)** | `packaging/flatpak/org.xmemos.app.yaml` (repo `gnurendang/xmemos`) | Dibangun oleh GitHub Actions sebagai berkas `.flatpak` tunggal untuk instalasi *offline* atau manual. | `org.gnome.Platform//51` | `Exec=xmemos` (`/app/bin/xmemos`) |
+| **Debian / Ubuntu (`.deb`)** | `src-tauri/tauri.conf.json` (`bundle.linux.deb`) | Paket Tauri v2 native yang dipasang melalui `apt` atau `dpkg`. | Library sistem host (GTK3, WebKitGTK 4.1) | `/usr/bin/xmemos` |
+| **AppImage (`.AppImage`)** | `src-tauri/tauri.conf.json` (`bundle.linux.appimage`) | Berkas portabel tunggal lintas distro (`bundleMediaFramework: false`). | Sebagian dependensi dibawa di dalam arsip | Biner AppImage langsung |
 
-1. Pastikan rilis **`v1.0.11`** (yang berisi `Xmemos-v1.0.11-linux-x86_64.deb` dan `Xmemos-v1.0.11-linux-aarch64.deb`) sudah dipublikasikan di `https://github.com/gnurendang/xmemos/releases`.
-2. Buka halaman pembuatan issue baru: `https://github.com/flatpark/flatpark/issues/new`
-3. Pilih template permintaan aplikasi baru (jika ada) atau *blank issue*.
-4. Salin dan tempel **Judul** serta **Isi Issue** di bawah ini, lalu klik **Submit new issue**.
+**Mengapa FlatPark menggunakan `.deb` (bukan `.flatpak` atau `.AppImage`)?**
 
-### Template Judul Issue
+- FlatPark tidak menggunakan ulang berkas `.flatpak` hasil build CI; resep FlatPark menggunakan mekanisme **`extra-data`** bawaan Flatpak ([dokumentasi FlatPark](https://flatpark.org/docs/packagers/basics/)).
+- Paket `.deb` Tauri v2 tidak membundel ulang runtime WebKitGTK/Mesa karena dependensi tersebut sudah disediakan oleh **`org.gnome.Platform//51`**.
+- Dibanding `.AppImage`, paket `.deb` tidak memerlukan *stack* `appimage-tools` tambahan saat ekstraksi di dalam sandbox.
+- Setiap instalasi diverifikasi menggunakan ukuran byte (`size`) dan checksum `sha256` di sisi pengguna sebelum `apply_extra.sh` dijalankan secara *offline*.
+
+---
+
+## 2. Identitas Paket & Pra-Syarat Rilis Xmemos (Maintainer)
+
+Tabel berikut mencantumkan metadata kanonis yang harus tetap selaras antara repositori Xmemos dan resep FlatPark:
+
+| Atribut | Nilai Kanonis | Sumber Kebenaran |
+| :--- | :--- | :--- |
+| **Nama Aplikasi** | `Xmemos` | `src-tauri/tauri.conf.json` (`productName`) |
+| **App ID (reverse-DNS)** | `org.xmemos.app` | `src-tauri/tauri.conf.json` (`identifier`) |
+| **Lisensi Aplikasi** | `AGPL-3.0-or-later` | `src-tauri/tauri.conf.json` (`bundle.license`) |
+| **Lisensi Metadata** | `FSFAP` | `packaging/flatpak/org.xmemos.app.metainfo.xml` |
+| **Repositori Upstream** | `gnurendang/xmemos` | `https://github.com/gnurendang/xmemos` |
+| **Runtime Flatpak** | `org.gnome.Platform//51` (`sdk: org.gnome.Sdk`) | `packaging/flatpak/org.xmemos.app.yaml` |
+| **Arsitektur Linux** | `x86_64`, `aarch64` | `.github/workflows/release.yml` |
+| **Pola Artefak `.deb`** | `Xmemos-v<VERSION>-linux-x86_64.deb`, `Xmemos-v<VERSION>-linux-aarch64.deb` | GitHub Releases `gnurendang/xmemos` |
+| **Berkas Checksum** | `Xmemos-v<VERSION>-SHA256SUMS.txt` | GitHub Releases `gnurendang/xmemos` |
+| **Atestasi Build** | SLSA (`actions/attest-build-provenance@v4`) | `.github/workflows/release.yml` |
+| **Pemicu Rilis CI** | Manual `workflow_dispatch` | `.github/workflows/release.yml` |
+| **Status Flathub** | Belum terdaftar di Flathub | Verifikasi upstream |
+
+### Checklist Sebelum Mendaftarkan atau Memperbarui Paket
+
+- [ ] Tag rilis `v<VERSION>` berstatus **Published** (bukan *draft* dan bukan *prerelease*) di `https://github.com/gnurendang/xmemos/releases`.
+- [ ] Kedua berkas `Xmemos-v<VERSION>-linux-x86_64.deb` dan `Xmemos-v<VERSION>-linux-aarch64.deb` tersedia.
+- [ ] Berkas `Xmemos-v<VERSION>-SHA256SUMS.txt` tersedia untuk verifikasi silang.
+- [ ] `packaging/flatpak/org.xmemos.app.metainfo.xml` sudah disinkronkan melalui `pnpm version:sync`.
+
+---
+
+## 3. Instalasi untuk Pengguna Akhir (End-User)
+
+FlatPark mendistribusikan aplikasi, sementara runtime `org.gnome.Platform//51` diambil dari Flathub. Oleh karena itu, kedua remote harus aktif.
+
+### 3.1. Tambah Remote (`flatpark` + `flathub`)
+
+**Instalasi per-pengguna (`--user`, disarankan tanpa `sudo`):**
+
+```bash
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak remote-add --user --if-not-exists flatpark https://dl.flatpark.org/flatpark.flatpakrepo
+flatpak install --user flatpark org.xmemos.app
+```
+
+**Instalasi sistem (*system-wide*):**
+
+```bash
+sudo flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+sudo flatpak remote-add --system --if-not-exists flatpark https://dl.flatpark.org/flatpark.flatpakrepo
+sudo flatpak install --system flatpark org.xmemos.app
+```
+
+### 3.2. Menjalankan, Memperbarui, dan Menghapus
+
+```bash
+# Jalankan aplikasi
+flatpak run org.xmemos.app
+
+# Perbarui (ganti --user menjadi --system jika dipasang sistem)
+flatpak update --user org.xmemos.app
+
+# Hapus aplikasi (data lokal di ~/.var/app/org.xmemos.app/ tetap aman kecuali --delete-data dipakai)
+flatpak uninstall --user org.xmemos.app
+```
+
+### 3.3. Alternatif Offline / Non-FlatPark
+
+Jika tidak ingin menggunakan remote FlatPark, gunakan aset langsung dari GitHub Releases:
+
+```bash
+# Opsi A: Flatpak standalone hasil build CI (menggunakan Exec=xmemos)
+flatpak install --user ./Xmemos-v<VERSION>-linux-x86_64.flatpak
+
+# Opsi B: Paket Debian/Ubuntu native
+sudo apt install ./Xmemos-v<VERSION>-linux-x86_64.deb
+```
+
+---
+
+## 4. Pra-Syarat Lingkungan Lokal (Packager)
+
+Bagian ini hanya berlaku untuk kontributor atau pemelihara yang membuat dan memvalidasi resep di repositori `flatpark/flatpark`.
+
+### 4.1. Utilitas CLI yang Diperlukan
+
+Pastikan seluruh utilitas berikut tersedia di sistem Linux lokal:
+
+- `git`
+- `curl`
+- `sha256sum`
+- `stat`
+- `jq`
+- `bsdtar` (biasanya dari paket `libarchive-tools` di Debian/Ubuntu atau `libarchive` di Fedora/Arch)
+- `flatpak`
+- `flatpak-builder`
+- `appstreamcli`
+- `desktop-file-validate`
+- `dpkg-deb`
+
+### 4.2. Pasang Runtime dan SDK GNOME 51
+
+```bash
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak install --user flathub org.gnome.Platform//51 org.gnome.Sdk//51
+```
+
+### 4.3. Catatan Ubuntu 24.04+ (AppArmor User Namespaces)
+
+Pada Ubuntu 24.04 atau turunannya, pembatasan *unprivileged user namespaces* oleh AppArmor dapat membuat `bubblewrap` (`bwrap`) gagal saat `flatpak-builder` atau `./scripts/check-apply-extra.sh` dijalankan. Jika terjadi error izin namespace saat build lokal, periksa atau aktifkan sementara:
+
+```bash
+sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+```
+
+Gunakan pengaturan ini hanya bila diperlukan pada lingkungan build lokal, lalu kembalikan ke nilai awal (`1`) atau terapkan profil AppArmor sesuai kebijakan keamanan mesin Anda.
+
+---
+
+## 5. Alur Pendaftaran ke FlatPark
+
+Terdapat dua jalur resmi: **Jalur A (buka Issue)** agar tim FlatPark menyusun resep, atau **Jalur B (buka Pull Request)** bila Anda ingin menulis dan memvalidasi resep sendiri.
+
+### Jalur A: Buka Issue Resmi di `flatpark/flatpark`
+
+1. Pastikan rilis `v<VERSION>` berstatus *Published* di `https://github.com/gnurendang/xmemos/releases`.
+2. Buka `https://github.com/flatpark/flatpark/issues/new`.
+3. Gunakan **Judul** dan **Isi Issue** berbahasa Inggris di bawah ini, lalu ganti `<VERSION>` dengan versi rilis stabil terbaru.
+
+**Judul Issue:**
 
 ```text
 Add Xmemos (org.xmemos.app)
 ```
 
-### Template Isi Issue
+**Isi Issue:**
 
 ```markdown
 Hi FlatPark team,
@@ -57,21 +170,21 @@ This issue serves as my explicit upstream approval for listing Xmemos on FlatPar
 - **Name:** Xmemos
 - **App ID:** `org.xmemos.app`
 - **Repository:** https://github.com/gnurendang/xmemos
-- **Latest release:** `v1.0.11`
+- **Latest release:** `v<VERSION>`
 - **License:** `AGPL-3.0-or-later`
 - **Category:** Office
 - **Summary:** Privacy-first, 100% offline microblogging and knowledge-capture app with 1:1 Official FOSS Memos SQLite compatibility.
 
 ### Packaging notes
 - **Recommended upstream artifacts:**
-  - `Xmemos-v1.0.11-linux-x86_64.deb`
-  - `Xmemos-v1.0.11-linux-aarch64.deb`
-  (Lean Tauri v2 `.deb` packages, ~4 MB each, instead of the ~80 MB AppImage.)
+  - `Xmemos-v<VERSION>-linux-x86_64.deb`
+  - `Xmemos-v<VERSION>-linux-aarch64.deb`
+  (Tauri v2 `.deb` packages that reuse `org.gnome.Platform//51` instead of bundling WebKitGTK/Mesa runtimes.)
 - **Runtime:** `org.gnome.Platform//51`
-- **Checksums & provenance:** Each release publishes `Xmemos-v{version}-SHA256SUMS.txt` and SLSA build provenance attestations.
+- **Checksums & provenance:** Each release publishes `Xmemos-v<VERSION>-SHA256SUMS.txt` and SLSA build provenance attestations.
 - **Permissions:**
   - `--socket=wayland`, `--socket=fallback-x11`, `--device=dri`, `--share=ipc`, `--socket=pulseaudio`
-  - `--share=network` (strictly for CSP-locked FOSS OpenStreetMap tiles & Nominatim/Photon geocoding)
+  - `--share=network` (strictly for CSP-locked FOSS OpenStreetMap tiles and Nominatim/Photon geocoding)
   - `--filesystem=xdg-desktop:create` (export/save convenience alongside `xdg-desktop-portal`)
   - `--talk-name=org.kde.KWin` (window keep-on-top integration on KDE Plasma Wayland)
 - **Flathub status:** Not listed on Flathub.
@@ -79,57 +192,58 @@ This issue serves as my explicit upstream approval for listing Xmemos on FlatPar
 Thank you!
 ```
 
----
+### Jalur B: Kirim Pull Request (`add/org.xmemos.app`)
 
-## 3. Cara 2 (Mandiri / Full Control): Kirim Pull Request ke `flatpark/flatpark`
-
-Gunakan cara ini jika Anda ingin menulis resep FlatPark sendiri, memverifikasinya secara lokal, dan mengirim *Pull Request* (PR) langsung ke `flatpark/flatpark`.
-
-### Langkah 1: Fork, Clone, dan Buat Branch
-
-1. Buka `https://github.com/flatpark/flatpark` lalu klik **Fork** ke akun GitHub Anda.
-2. Clone fork Anda dan buat branch `add/org.xmemos.app`:
+#### Langkah 1: Fork, Clone, dan Buat Branch
 
 ```bash
-git clone https://github.com/<USERNAME_GITHUB_ANDA>/flatpark.git
+git clone https://github.com/<GITHUB_USERNAME>/flatpark.git
 cd flatpark
 git checkout -b add/org.xmemos.app
 ```
 
-### Langkah 2: Ambil Nilai `sha256` dan `size` (Byte) File `.deb`
+#### Langkah 2: Unduh `.deb`, Verifikasi Silang Checksum, dan Ambil `size`
 
-Flatpak memeriksa ukuran byte (`size`) sebelum `sha256` — jika salah 1 byte saja, instalasi akan gagal dengan `"Wrong size for extra data"`. Ambil nilai eksak dari rilis `v1.0.11`:
+Tetapkan `APP_VERSION=<VERSION>` tanpa awalan `v`. Flatpak memvalidasi ukuran byte (`size`) sebelum `sha256`, sehingga satu byte yang tidak cocok akan menggagalkan instalasi.
 
 ```bash
+APP_VERSION=<VERSION>
 mkdir -p /tmp/xmemos-deb && cd /tmp/xmemos-deb
 
-curl -sSL "https://github.com/gnurendang/xmemos/releases/download/v1.0.11/Xmemos-v1.0.11-linux-x86_64.deb" \
-  -o Xmemos-v1.0.11-linux-x86_64.deb
+curl -fsSL "https://github.com/gnurendang/xmemos/releases/download/v${APP_VERSION}/Xmemos-v${APP_VERSION}-linux-x86_64.deb" \
+  -o "Xmemos-v${APP_VERSION}-linux-x86_64.deb"
+curl -fsSL "https://github.com/gnurendang/xmemos/releases/download/v${APP_VERSION}/Xmemos-v${APP_VERSION}-linux-aarch64.deb" \
+  -o "Xmemos-v${APP_VERSION}-linux-aarch64.deb"
+curl -fsSL "https://github.com/gnurendang/xmemos/releases/download/v${APP_VERSION}/Xmemos-v${APP_VERSION}-SHA256SUMS.txt" \
+  -o "Xmemos-v${APP_VERSION}-SHA256SUMS.txt"
 
-curl -sSL "https://github.com/gnurendang/xmemos/releases/download/v1.0.11/Xmemos-v1.0.11-linux-aarch64.deb" \
-  -o Xmemos-v1.0.11-linux-aarch64.deb
+# Verifikasi silang SHA-256 terhadap berkas checksum resmi
+grep -E "Xmemos-v${APP_VERSION}-linux-(x86_64|aarch64)\.deb$" "Xmemos-v${APP_VERSION}-SHA256SUMS.txt" | sha256sum -c -
 
+# Sanity check isi paket (pastikan usr/bin/xmemos ada)
+dpkg-deb --contents "Xmemos-v${APP_VERSION}-linux-x86_64.deb" | grep 'usr/bin/xmemos'
+dpkg-deb --contents "Xmemos-v${APP_VERSION}-linux-aarch64.deb" | grep 'usr/bin/xmemos'
+
+# Cetak sha256 dan size (byte) untuk org.xmemos.app.yml
 echo "=== x86_64 ==="
-sha256sum Xmemos-v1.0.11-linux-x86_64.deb
-stat -c%s Xmemos-v1.0.11-linux-x86_64.deb
+sha256sum "Xmemos-v${APP_VERSION}-linux-x86_64.deb"
+stat -c%s "Xmemos-v${APP_VERSION}-linux-x86_64.deb"
 
 echo "=== aarch64 ==="
-sha256sum Xmemos-v1.0.11-linux-aarch64.deb
-stat -c%s Xmemos-v1.0.11-linux-aarch64.deb
+sha256sum "Xmemos-v${APP_VERSION}-linux-aarch64.deb"
+stat -c%s "Xmemos-v${APP_VERSION}-linux-aarch64.deb"
 ```
 
-### Langkah 3: Buat Folder `registry/org.xmemos.app/`
-
-Kembali ke direktori repo `flatpark`, buat folder paket, dan salin kedua ikon dari repositori Xmemos:
+#### Langkah 3: Siapkan 9 Berkas di `registry/org.xmemos.app/`
 
 ```bash
-cd /path/ke/flatpark
+cd /path/to/flatpark
 mkdir -p registry/org.xmemos.app
-cp /path/ke/xmemos/src-tauri/icons/icon.png registry/org.xmemos.app/org.xmemos.app.png
-cp /path/ke/xmemos/src-tauri/icons/icon.svg registry/org.xmemos.app/org.xmemos.app.svg
+cp /path/to/xmemos/src-tauri/icons/icon.png registry/org.xmemos.app/org.xmemos.app.png
+cp /path/to/xmemos/src-tauri/icons/icon.svg registry/org.xmemos.app/org.xmemos.app.svg
 ```
 
-Struktur folder akhir:
+Daftar lengkap 9 berkas yang wajib ada:
 
 ```text
 registry/org.xmemos.app/
@@ -139,14 +253,14 @@ registry/org.xmemos.app/
 ├── xmemos-wrapper
 ├── org.xmemos.app.desktop
 ├── org.xmemos.app.metainfo.xml
+├── resolve-update.sh
 ├── org.xmemos.app.png
-├── org.xmemos.app.svg
-└── resolve-update.sh
+└── org.xmemos.app.svg
 ```
 
-Buat 7 file berikut di dalam `registry/org.xmemos.app/`.
+> **Catatan `Exec=xmemos-wrapper` vs `Exec=xmemos`:** Di repositori Xmemos, manifes Flatpak standalone (`packaging/flatpak/org.xmemos.app.yaml`) memasang biner langsung ke `/app/bin/xmemos` (`Exec=xmemos`). Pada FlatPark `extra-data`, biner berada di `/app/extra/xmemos/usr/bin/xmemos` hasil ekstraksi `apply_extra.sh`, sehingga FlatPark menggunakan launcher **`xmemos-wrapper`** (tanpa ekstensi `.sh`) di `/app/bin/xmemos-wrapper` dan **`Exec=xmemos-wrapper`** pada berkas `.desktop`.
 
-#### 3.1. `registry/org.xmemos.app/flatpark.yml`
+##### 5.1. `registry/org.xmemos.app/flatpark.yml`
 
 ```yaml
 catalog:
@@ -162,9 +276,9 @@ update:
 source_url: https://github.com/gnurendang/xmemos
 ```
 
-#### 3.2. `registry/org.xmemos.app/org.xmemos.app.yml`
+##### 5.2. `registry/org.xmemos.app/org.xmemos.app.yml`
 
-Ganti `<SHA256_X86_64>`, `<SIZE_BYTES_X86_64>`, `<SHA256_AARCH64>`, dan `<SIZE_BYTES_AARCH64>` dengan angka dari **Langkah 2**.
+Ganti `<VERSION>`, `<SHA256_X86_64>`, `<SIZE_BYTES_X86_64>`, `<SHA256_AARCH64>`, dan `<SIZE_BYTES_AARCH64>` dengan hasil dari **Langkah 2**.
 
 ```yaml
 id: org.xmemos.app
@@ -177,12 +291,9 @@ finish-args:
   - --socket=fallback-x11
   - --device=dri
   - --share=ipc
-  - --socket=pulseaudio
-  # Strictly for CSP-locked FOSS OpenStreetMap tiles and Nominatim/Photon geocoding
   - --share=network
-  # Allows saving desktop shortcuts/exports alongside xdg-desktop-portal (GtkFileChooserNative)
+  - --socket=pulseaudio
   - --filesystem=xdg-desktop:create
-  # Enables KDE Plasma Wayland KWin keep-on-top for floating sticky notes
   - --talk-name=org.kde.KWin
 modules:
   - name: xmemos
@@ -200,14 +311,14 @@ modules:
         filename: app.deb
         only-arches:
           - x86_64
-        url: https://github.com/gnurendang/xmemos/releases/download/v1.0.11/Xmemos-v1.0.11-linux-x86_64.deb
+        url: https://github.com/gnurendang/xmemos/releases/download/v<VERSION>/Xmemos-v<VERSION>-linux-x86_64.deb
         sha256: <SHA256_X86_64>
         size: <SIZE_BYTES_X86_64>
       - type: extra-data
         filename: app.deb
         only-arches:
           - aarch64
-        url: https://github.com/gnurendang/xmemos/releases/download/v1.0.11/Xmemos-v1.0.11-linux-aarch64.deb
+        url: https://github.com/gnurendang/xmemos/releases/download/v<VERSION>/Xmemos-v<VERSION>-linux-aarch64.deb
         sha256: <SHA256_AARCH64>
         size: <SIZE_BYTES_AARCH64>
       # END
@@ -225,9 +336,9 @@ modules:
         path: org.xmemos.app.svg
 ```
 
-> **Penting:** Jangan ubah komentar `# BEGIN MANAGED EXTRA-DATA` dan `# END` karena updater otomatis FlatPark menulis ulang blok tersebut setiap kali versi baru rilis.
+> **Penting:** Pertahankan penanda `# BEGIN MANAGED EXTRA-DATA` dan `# END` persis seperti di atas karena skrip pembaruan otomatis FlatPark menulis ulang blok di antaranya.
 
-#### 3.3. `registry/org.xmemos.app/apply_extra.sh`
+##### 5.3. `registry/org.xmemos.app/apply_extra.sh`
 
 ```sh
 #!/bin/sh
@@ -248,7 +359,7 @@ mv stage/usr xmemos/usr
 rm -rf stage app.deb
 ```
 
-#### 3.4. `registry/org.xmemos.app/xmemos-wrapper`
+##### 5.4. `registry/org.xmemos.app/xmemos-wrapper`
 
 ```sh
 #!/bin/sh
@@ -256,13 +367,7 @@ set -eu
 exec /app/extra/xmemos/usr/bin/xmemos "$@"
 ```
 
-Jadikan kedua skrip executable:
-
-```bash
-chmod +x registry/org.xmemos.app/apply_extra.sh registry/org.xmemos.app/xmemos-wrapper
-```
-
-#### 3.5. `registry/org.xmemos.app/org.xmemos.app.desktop`
+##### 5.5. `registry/org.xmemos.app/org.xmemos.app.desktop`
 
 ```ini
 [Desktop Entry]
@@ -278,7 +383,9 @@ StartupWMClass=xmemos
 StartupNotify=true
 ```
 
-#### 3.6. `registry/org.xmemos.app/org.xmemos.app.metainfo.xml`
+##### 5.6. `registry/org.xmemos.app/org.xmemos.app.metainfo.xml`
+
+Ganti `<VERSION>` dan `<YYYY-MM-DD>` dengan versi dan tanggal rilis yang sesuai.
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -336,16 +443,16 @@ StartupNotify=true
     </p>
   </description>
   <releases>
-    <release version="1.0.11" date="2026-12-30">
-      <url type="details">https://github.com/gnurendang/xmemos/releases/tag/v1.0.11</url>
+    <release version="<VERSION>" date="<YYYY-MM-DD>">
+      <url type="details">https://github.com/gnurendang/xmemos/releases/tag/v<VERSION></url>
     </release>
   </releases>
 </component>
 ```
 
-#### 3.7. `registry/org.xmemos.app/resolve-update.sh`
+##### 5.7. `registry/org.xmemos.app/resolve-update.sh`
 
-Skrip ini mematuhi kontrak ketat FlatPark: **hanya mencetak JSON** (`version`, `releaseDate`, `sources[]` berisi `filename` dan `url`) ke `stdout`, mencetak error ke `stderr`, tidak menulis file apa pun, dan tidak menghitung hash.
+Skrip ini hanya mencetak JSON (`version`, `releaseDate`, `sources[]` dengan `filename` dan `url`) ke `stdout`, menulis error ke `stderr`, tidak menulis berkas apa pun, dan tidak menghitung hash.
 
 ```sh
 #!/bin/sh
@@ -381,35 +488,18 @@ curl -fsSL \
 '
 ```
 
-Jadikan executable dan uji cepat:
+##### 5.8. Beri Izin Eksekusi pada Ketiga Skrip
 
 ```bash
-chmod +x registry/org.xmemos.app/resolve-update.sh
-./registry/org.xmemos.app/resolve-update.sh
+chmod +x \
+  registry/org.xmemos.app/apply_extra.sh \
+  registry/org.xmemos.app/xmemos-wrapper \
+  registry/org.xmemos.app/resolve-update.sh
 ```
 
-### Langkah 4: Wajib Validasi Lokal & Uji Jalankan Nyata
+#### Langkah 4: Commit, Push, dan Format Pull Request
 
-Jalankan dua skrip verifikasi resmi dari direktori root repo `flatpark`:
-
-```bash
-./scripts/check-apply-extra.sh org.xmemos.app
-./scripts/publish.sh --verify org.xmemos.app
-```
-
-Lalu jalankan aplikasi secara nyata (`flatpak run org.xmemos.app`) dan pastikan semua cek berikut lulus:
-
-- [ ] Aplikasi terbuka normal tanpa *crash* atau layar kosong.
-- [ ] Ikon dan nama **Xmemos** tampil benar.
-- [ ] Buat 1 memo baru, tutup aplikasi, lalu buka ulang — memo tetap tersimpan di SQLite lokal.
-- [ ] Cek kebersihan `$HOME`: tidak ada file nyasar di luar `~/.var/app/org.xmemos.app/`.
-- [ ] Akhiri aplikasi setelah selesai menguji:
-
-```bash
-flatpak kill org.xmemos.app
-```
-
-### Langkah 5: Commit, Push, dan Buka Pull Request
+Gunakan format Conventional Commits pada subjek commit dan judul PR ([dokumentasi submitting](https://flatpark.org/docs/packagers/submitting/)):
 
 ```bash
 git add registry/org.xmemos.app
@@ -417,54 +507,101 @@ git commit -m "feat(xmemos): add Xmemos, privacy-first offline microblogging app
 git push -u origin add/org.xmemos.app
 ```
 
-Buka Pull Request ke `flatpark/flatpark` dengan:
+**Judul PR:**
 
-- **Judul PR (wajib Conventional Commits dan cocok dengan subjek commit):**
-  ```text
-  feat(xmemos): add Xmemos, privacy-first offline microblogging app (org.xmemos.app)
-  ```
-- **Isi PR (wajib mencantumkan `What:`, `Packaging:`, dan laporan `Testing:` nyata):**
-  ```markdown
-  What:
-  Adds Xmemos (`org.xmemos.app`) v1.0.11, a privacy-first, 100% offline microblogging and knowledge-capture app with 1:1 Official FOSS Memos SQLite compatibility (`AGPL-3.0-or-later`).
+```text
+feat(xmemos): add Xmemos, privacy-first offline microblogging app (org.xmemos.app)
+```
 
-  Packaging:
-  - Uses `extra-data` with the official lean `.deb` packages (`Xmemos-v1.0.11-linux-x86_64.deb` and `Xmemos-v1.0.11-linux-aarch64.deb`) unpacked offline via `apply_extra.sh` onto `org.gnome.Platform//51`.
-  - Least-privilege sandbox: `--share=network` strictly for CSP-locked FOSS OpenStreetMap tiles/geocoding, `--filesystem=xdg-desktop:create` alongside `xdg-desktop-portal`, and `--talk-name=org.kde.KWin`.
-  - Includes `resolve-update.sh` querying GitHub Releases API (`gnurendang/xmemos`).
-  - Upstream developer submission (`catalog.upstream_approved: true`).
+**Template Isi PR:**
 
-  Testing:
-  - `./scripts/check-apply-extra.sh org.xmemos.app` passed.
-  - `./scripts/publish.sh --verify org.xmemos.app` passed.
-  - Real-run GUI test via `flatpak run org.xmemos.app`: launched cleanly, created a memo, restarted app and verified SQLite persistence, checked `$HOME` cleanliness, terminated with `flatpak kill org.xmemos.app`.
-  ```
+```markdown
+What:
+Adds Xmemos (`org.xmemos.app`) v<VERSION>, a privacy-first, 100% offline microblogging and knowledge-capture app with 1:1 Official FOSS Memos SQLite compatibility (`AGPL-3.0-or-later`).
 
-### Langkah 6: Aturan 2 Langkah `Upstream approvals` (Wajib!)
+Packaging:
+- Uses `extra-data` with the official `.deb` packages (`Xmemos-v<VERSION>-linux-x86_64.deb` and `Xmemos-v<VERSION>-linux-aarch64.deb`) unpacked offline via `apply_extra.sh` onto `org.gnome.Platform//51`.
+- Launches `/app/extra/xmemos/usr/bin/xmemos` via `xmemos-wrapper`.
+- Least-privilege sandbox: `--share=network` strictly for CSP-locked FOSS OpenStreetMap tiles/geocoding, `--filesystem=xdg-desktop:create` alongside `xdg-desktop-portal`, and `--talk-name=org.kde.KWin`.
+- Includes `resolve-update.sh` querying GitHub Releases API (`gnurendang/xmemos`).
+- Upstream developer submission (`catalog.upstream_approved: true`).
 
-Setiap aplikasi dengan `catalog.upstream_approved: true` **wajib** memiliki baris di tabel **`Approved`** pada dokumen `Upstream approvals` FlatPark ([dokumentasi Upstream approvals](https://flatpark.org/docs/reference/upstream-approvals/)). Tanpa baris ini, CI `scripts/registry/check-approvals.sh` akan gagal.
-
-1. **Buka PR terlebih dahulu** agar mendapatkan nomor PR (misalnya `flatpark#1234`).
-2. **Tambahkan 1 baris untuk `org.xmemos.app`** pada tabel **`Approved`** di dokumen `Upstream approvals` repo `flatpark` dengan mencantumkan nomor PR tersebut (*approved by construction*):
-   ```markdown
-   | Xmemos | `org.xmemos.app` | Approved by construction — submitted and maintained by its own developer (flatpark#<PR>) | 2026-12-30 |
-   ```
-3. Commit dan push ke branch `add/org.xmemos.app` yang sama agar CI lulus:
-   ```bash
-   git add <path-ke-dokumen-upstream-approvals>
-   git commit -m "docs(approvals): record upstream approval for org.xmemos.app (flatpark#<PR>)"
-   git push
-   ```
+Testing:
+- `sh -n` passed on `apply_extra.sh`, `xmemos-wrapper`, and `resolve-update.sh`.
+- `./registry/org.xmemos.app/resolve-update.sh | jq .` returned valid JSON.
+- `desktop-file-validate` and `appstreamcli validate --explain` passed.
+- `./scripts/check-apply-extra.sh org.xmemos.app` passed.
+- `./scripts/publish.sh --verify org.xmemos.app` passed.
+- Real-run GUI test via `flatpak run org.xmemos.app`: launched cleanly, created a memo, restarted app and verified SQLite persistence, checked `$HOME` cleanliness, terminated with `flatpak kill org.xmemos.app`.
+```
 
 ---
 
-## 4. Cara 3 (Pasca-Terdaftar di Katalog FlatPark): Auto-Update Instan & Badge Resmi
+## 6. Validasi Lokal & Pengujian Wajib Sebelum PR
 
-Lakukan langkah ini **hanya setelah** PR diterima dan halaman `https://flatpark.org/apps/org.xmemos.app/` sudah aktif.
+Jalankan seluruh perintah berikut dari direktori root repositori `flatpark`:
 
-### 4.1. Aktifkan Job `publish-flatpark` di `.github/workflows/release.yml`
+```bash
+# 1. Cek sintaks shell
+sh -n registry/org.xmemos.app/apply_extra.sh
+sh -n registry/org.xmemos.app/xmemos-wrapper
+sh -n registry/org.xmemos.app/resolve-update.sh
 
-Blok job `publish-flatpark` sudah disiapkan dalam bentuk komentar di bagian paling bawah `.github/workflows/release.yml`. Cukup hapus tanda `#` (*uncomment*) sehingga menjadi aktif seperti berikut:
+# 2. Uji output JSON resolve-update.sh
+./registry/org.xmemos.app/resolve-update.sh | jq .
+
+# 3. Validasi .desktop dan AppStream metainfo
+desktop-file-validate registry/org.xmemos.app/org.xmemos.app.desktop
+appstreamcli validate --explain registry/org.xmemos.app/org.xmemos.app.metainfo.xml
+
+# 4. Uji skrip resmi FlatPark
+./scripts/check-apply-extra.sh org.xmemos.app
+./scripts/publish.sh --verify org.xmemos.app
+```
+
+### Checklist Uji GUI Wajib
+
+Jalankan aplikasi hasil build lokal menggunakan `flatpak run org.xmemos.app`, lalu verifikasi:
+
+- [ ] Jendela aplikasi terbuka normal tanpa layar kosong atau crash.
+- [ ] Nama **Xmemos** dan ikon tampil sesuai.
+- [ ] Buat 1 memo baru, tutup aplikasi, lalu buka kembali; memo tetap tersimpan di SQLite lokal.
+- [ ] Periksa kebersihan `$HOME`: tidak ada berkas baru di luar `~/.var/app/org.xmemos.app/`.
+- [ ] Hentikan aplikasi setelah pengujian:
+
+```bash
+flatpak kill org.xmemos.app
+```
+
+---
+
+## 7. Persetujuan Developer (Upstream Approval Shield)
+
+Ketika `catalog.upstream_approved: true` disetel pada `registry/org.xmemos.app/flatpark.yml`, CI FlatPark (`scripts/registry/check-approvals.sh`) mewajibkan entri yang sesuai di **`docs/reference/upstream-approvals.md`** ([dokumentasi upstream-approvals](https://flatpark.org/docs/reference/upstream-approvals/)).
+
+1. Buka PR `add/org.xmemos.app` terlebih dahulu untuk memperoleh nomor PR (misalnya `flatpark#<PR>`).
+2. Tambahkan satu baris pada tabel **`Approved`** di `docs/reference/upstream-approvals.md` yang menautkan Issue atau PR publik otorisasi developer:
+
+```markdown
+| Xmemos | `org.xmemos.app` | Approved by construction - submitted and maintained by its own developer (flatpark#<PR>) | <YYYY-MM-DD> |
+```
+
+3. Commit dan push perubahan tersebut ke branch `add/org.xmemos.app` yang sama agar pemeriksaan CI lulus:
+
+```bash
+git add docs/reference/upstream-approvals.md
+git commit -m "docs(approvals): record upstream approval for org.xmemos.app (flatpark#<PR>)"
+git push
+```
+
+---
+
+## 8. Otomatisasi Rilis Berikutnya (Maintenance)
+
+FlatPark mendukung dua mekanisme pembaruan otomatis setelah `org.xmemos.app` aktif di katalog:
+
+1. **Polling otomatis dua kali sehari:** FlatPark menjalankan `resolve-update.sh` setiap hari pada **`06:17 UTC`** dan **`18:17 UTC`** untuk mendeteksi rilis stabil terbaru di GitHub Releases.
+2. **Push instan tanpa secret (`flatpark/publish-action@v1`):** Setelah PR diterima dan halaman `https://flatpark.org/apps/org.xmemos.app/` aktif, maintainer dapat mengaktifkan job `publish-flatpark` yang saat ini dikomentari di `.github/workflows/release.yml` (baris `433-446`):
 
 ```yaml
   publish-flatpark:
@@ -482,23 +619,75 @@ Blok job `publish-flatpark` sudah disiapkan dalam bentuk komentar di bagian pali
           tag: v${{ needs.preflight.outputs.app_version }}
 ```
 
-- **Tanpa GitHub secret atau token:** Webhook FlatPark memverifikasi secara independen bahwa `org.xmemos.app` terdaftar di katalog dengan upstream `gnurendang/xmemos` dan tag rilis sudah berstatus *published* ([dokumentasi publish-action](https://flatpark.org/docs/developers/publish-action/)).
-- **Wajib menyertakan `tag:`** karena `.github/workflows/release.yml` dipicu lewat `workflow_dispatch` (bukan `on: release`).
-- Tanpa action ini pun, FlatPark tetap mengecek rilis baru secara otomatis dua kali sehari melalui `resolve-update.sh`.
+Catatan penting:
 
-### 4.2. Tambahkan Badge Resmi FlatPark di `README.md`
+- Tidak memerlukan GitHub secret atau token. Endpoint FlatPark memverifikasi secara independen bahwa `org.xmemos.app` terdaftar dengan upstream `gnurendang/xmemos` dan tag sudah berstatus *published* ([dokumentasi publish-action](https://flatpark.org/docs/developers/publish-action/)).
+- Kondisi `if: inputs.publish_release && inputs.build_linux_flatpak && inputs.release_channel == 'stable'` memastikan notifikasi hanya dikirim untuk rilis stabil yang dipublikasikan.
+- Parameter `tag:` wajib disertakan karena `.github/workflows/release.yml` dipicu melalui `workflow_dispatch`.
+
+Setelah aktif di katalog, badge resmi FlatPark yang dapat dipasang di `README.md`:
 
 ```markdown
 [![Get it on FlatPark](https://flatpark.org/badges/get-it-on-flatpark.svg)](https://flatpark.org/apps/org.xmemos.app/)
 ```
 
+---
+
+## 9. Rincian Keamanan & Izin Sandbox (`finish-args`)
+
+Seluruh 8 izin berikut berasal langsung dari `packaging/flatpak/org.xmemos.app.yaml` (tanpa `--filesystem=home` maupun `--filesystem=host`):
+
+| Flag `finish-args` | Tujuan Teknis | Batasan / Catatan Keamanan |
+| :--- | :--- | :--- |
+| `--socket=wayland` | Rendering jendela pada sesi Wayland | Standar aplikasi desktop GUI. |
+| `--socket=fallback-x11` | Kompatibilitas sesi X11 bila Wayland tidak tersedia | Hanya aktif sebagai *fallback*. |
+| `--device=dri` | Akselerasi grafis GPU (WebKitGTK) | Tidak memberikan akses perangkat USB/blok lain. |
+| `--share=ipc` | Memori bersama X11/Wayland untuk performa tampilan | Diperlukan oleh toolkit GTK/WebKitGTK. |
+| `--share=network` | Peta OpenStreetMap dan geocoding Nominatim/Photon | Dibatasi CSP Tauri (`src-tauri/tauri.conf.json`) hanya ke `tile.openstreetmap.org`, `*.tile.openstreetmap.org`, `nominatim.openstreetmap.org`, dan `photon.komoot.io`. |
+| `--socket=pulseaudio` | Dukungan audio webview / notifikasi bila diperlukan | Standar desktop Linux. |
+| `--filesystem=xdg-desktop:create` | Akses pembuatan berkas ekspor/pintasan ke Desktop | Dialog buka/simpan umum tetap melewati `xdg-desktop-portal` (`GtkFileChooserNative`). Tidak ada akses `--filesystem=home` atau `--filesystem=host`. |
+| `--talk-name=org.kde.KWin` | Integrasi *keep-on-top* jendela pada KDE Plasma Wayland | Terbatas pada layanan D-Bus KWin. |
+
+### Aturan `policy.dangerous_permissions` di FlatPark
+
+Berdasarkan kebijakan [izin FlatPark](https://github.com/flatpark/flatpark/blob/main/docs/packagers/permissions.md), setiap izin yang ditandai merah pada `scripts/permission-levels.mjs` serta `--filesystem=home` wajib dideklarasikan pada blok `policy.dangerous_permissions` di `registry/org.xmemos.app/flatpark.yml`. Xmemos **tidak** menggunakan `--filesystem=home` atau `--filesystem=host`. Saat membuka PR, packager tetap disarankan memeriksa **`--talk-name=org.kde.KWin`** dan **`--filesystem=xdg-desktop:create`** terhadap versi terbaru `scripts/permission-levels.mjs` di repo `flatpark/flatpark` untuk memastikan apakah keduanya memerlukan deklarasi tambahan.
+
+### Audit & Pengetatan Izin oleh Pengguna Akhir
+
+```bash
+# Lihat izin aktif paket terpasang
+flatpak info --show-permissions org.xmemos.app
+
+# Nonaktifkan akses jaringan sepenuhnya (mode offline penuh tanpa tile peta/geocoding)
+flatpak override --user --unshare=network org.xmemos.app
+```
+
+---
+
+## 10. Troubleshooting & FAQ
+
+- **`"Wrong size for extra data"` saat `flatpak install` atau `./scripts/publish.sh --verify`:**
+  Nilai `size` (dalam byte) atau `sha256` di `org.xmemos.app.yml` tidak cocok dengan aset `.deb` di GitHub Releases. Unduh ulang berkas `.deb`, jalankan ulang `stat -c%s` dan `sha256sum`, lalu periksa kesesuaiannya terhadap `Xmemos-v${APP_VERSION}-SHA256SUMS.txt`.
+- **Error `bubblewrap` / `unprivileged user namespaces` di Ubuntu 24.04+:**
+  Aktifkan sementara `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` saat menjalankan build lokal (`flatpak-builder` atau `./scripts/check-apply-extra.sh`).
+- **Error runtime `org.gnome.Platform//51` tidak ditemukan:**
+  Remote Flathub belum ditambahkan pada cakupan yang sama (`--user` vs `--system`). Tambahkan `https://dl.flathub.org/repo/flathub.flatpakrepo` lalu pasang `org.gnome.Platform//51` (dan `org.gnome.Sdk//51` untuk build).
+- **`bsdtar: command not found` atau `jq: command not found`:**
+  Pasang paket `libarchive-tools` (untuk `bsdtar` di Debian/Ubuntu; `libarchive` di Fedora/Arch) dan `jq` menggunakan manajer paket distro Anda.
+- **GitHub API *rate limit* (`HTTP 403`) saat menjalankan `./resolve-update.sh`:**
+  API publik tanpa autentikasi memiliki batas per IP. Tunggu jendela reset API atau jalankan pengujian ulang dengan token baca GitHub di lingkungan lokal sementara (jangan pernah menyematkan token ke dalam `resolve-update.sh`).
+- **Job `publish-flatpark` dilewati (*skipped*) di GitHub Actions:**
+  Periksa apakah job tersebut sudah di-*uncomment* di `.github/workflows/release.yml` (baris `433-446`) dan pastikan ketiga input berikut bernilai benar: `publish_release == true`, `build_linux_flatpak == true`, dan `release_channel == 'stable'`.
+
 ### Referensi Resmi
 
 - [FlatPark Documentation](https://flatpark.org/docs/)
-- [Choosing a format & Debian packages](https://flatpark.org/docs/packagers/formats/deb/)
-- [What a package is (`extra-data` & `apply_extra.sh`)](https://flatpark.org/docs/packagers/basics/)
-- [Can it be packaged?](https://flatpark.org/docs/packagers/can-it-be-packaged/)
-- [Submitting an app](https://flatpark.org/docs/packagers/submitting/)
-- [Your app on FlatPark](https://flatpark.org/docs/developers/your-app/)
-- [Instant updates with `publish-action`](https://flatpark.org/docs/developers/publish-action/)
-- [Upstream approvals (`check-approvals.sh`)](https://flatpark.org/docs/reference/upstream-approvals/)
+- [FlatPark: Choosing a format & Debian packages](https://flatpark.org/docs/packagers/formats/deb/)
+- [FlatPark: What a package is (`extra-data` & `apply_extra.sh`)](https://flatpark.org/docs/packagers/basics/)
+- [FlatPark: Permissions policy](https://github.com/flatpark/flatpark/blob/main/docs/packagers/permissions.md)
+- [FlatPark: Submitting an app](https://flatpark.org/docs/packagers/submitting/)
+- [FlatPark: Upstream approvals (`docs/reference/upstream-approvals.md`)](https://github.com/flatpark/flatpark/blob/main/docs/reference/upstream-approvals.md)
+- [FlatPark: Instant updates (`flatpark/publish-action`)](https://github.com/flatpark/publish-action)
+- [Flatpak Conventions](https://docs.flatpak.org/en/latest/conventions.html)
+- [Tauri v2: Flatpak Distribution](https://v2.tauri.app/distribute/flatpak/)
+- [Tauri v2: Debian Distribution](https://v2.tauri.app/distribute/debian/)

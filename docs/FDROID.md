@@ -9,6 +9,12 @@ Xmemos is engineered to comply 100% with the [F-Droid Inclusion Policy](https://
 - **Fastlane Metadata:** Included in `fastlane/metadata/android/en-US/`
 - **Per-ABI Split APKs:** `arm64-v8a`, `armeabi-v7a`, `x86_64` keep APK sizes compact for F-Droid and IzzyOnDroid
 
+## Version & ABI Notes
+
+- Replace `<VERSION>` with the SemVer string in `package.json` (git tag `v<VERSION>`).
+- Replace `<VERSION_CODE>` with the integer computed by `scripts/sync-version.ts`: `major * 1000000 + minor * 1000 + patch` (for example, `1.0.13` maps to `1000013`).
+- `Binaries:` and `output:` both target `arm64-v8a`. Passing `--split-per-abi --target aarch64` outputs `app/build/outputs/apk/release/app-arm64-v8a-release-unsigned.apk`. If `--split-per-abi` is omitted while targeting `aarch64`, Gradle writes the same single-ABI `arm64-v8a` APK under `app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk`.
+
 ## Reference `fdroiddata` Metadata (`metadata/org.xmemos.app.yml`)
 
 ```yaml
@@ -17,20 +23,20 @@ Categories:
   - Productivity
 License: AGPL-3.0-or-later
 AuthorName: Xmemos Contributors
-SourceCode: https://github.com/your-org/xmemos
-IssueTracker: https://github.com/your-org/xmemos/issues
-Changelog: https://github.com/your-org/xmemos/blob/main/CHANGELOG.md
+SourceCode: https://github.com/gnurendang/xmemos
+IssueTracker: https://github.com/gnurendang/xmemos/issues
+Changelog: https://github.com/gnurendang/xmemos/blob/main/CHANGELOG.md
 
 AutoName: Xmemos
 
 RepoType: git
-Repo: https://github.com/your-org/xmemos.git
-Binaries: https://github.com/your-org/xmemos/releases/download/v%v/Xmemos-v%v-android-arm64-v8a-release.apk
+Repo: https://github.com/gnurendang/xmemos.git
+Binaries: https://github.com/gnurendang/xmemos/releases/download/v%v/Xmemos-v%v-android-arm64-v8a-release.apk
 
 Builds:
-  - versionName: 1.0.0
-    versionCode: 1000000
-    commit: v1.0.0
+  - versionName: <VERSION>
+    versionCode: <VERSION_CODE>
+    commit: v<VERSION>
     subdir: src-tauri/gen/android
     sudo:
       - apt-get update
@@ -43,11 +49,11 @@ Builds:
     build:
       - export CARGO_INCREMENTAL=0
       - export RUSTFLAGS="--remap-path-prefix=$HOME=/home --remap-path-prefix=$PWD=/workspace -C debuginfo=0"
-      - cd ../.. && pnpm tauri android build --apk --target aarch64
-    output: app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
+      - cd ../.. && pnpm tauri android build --apk --split-per-abi --target aarch64
+    output: app/build/outputs/apk/release/app-arm64-v8a-release-unsigned.apk
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
-CurrentVersion: 1.0.0
-CurrentVersionCode: 1000000
+CurrentVersion: <VERSION>
+CurrentVersionCode: <VERSION_CODE>
 ```

@@ -23,8 +23,8 @@ Xmemos guarantees **1:1 schema, binary, and round-trip compatibility** with Offi
 
 ## Dual-Mode Backup & Migration
 
-- **Mode 1 — Database-Only (`.db`):** Runs `PRAGMA wal_checkpoint(TRUNCATE)`, `VACUUM INTO`, `PRAGMA journal_mode = DELETE`, and `PRAGMA integrity_check`. Rename to `memos_prod.db` and place in an official Memos `--data` directory to boot directly.
-- **Mode 2 — Full Bundle (`.xmemos`):** Standard ZIP archive containing `memos_prod.db`, `assets/` (matching `resource.reference`), and SHA-256 `manifest.json`.
+- **Mode 1: Database-Only (`.db`):** Runs `PRAGMA wal_checkpoint(TRUNCATE)`, `VACUUM INTO`, `PRAGMA journal_mode = DELETE`, and `PRAGMA integrity_check`. Rename to `memos_prod.db` and place in an official Memos `--data` directory to boot directly.
+- **Mode 2: Full Bundle (`.xmemos`):** Standard ZIP archive containing `memos_prod.db`, `assets/` (matching `resource.reference`), and SHA-256 `manifest.json`.
 - **Importing From Official Memos:** Stop your Memos server (or `VACUUM INTO`), open **Settings → Storage & Backup → Import**, review counts and SHA-256 verification, and confirm **Replace & Restore**. Use **Externalize** in Storage Settings if legacy BLOB attachments need extraction to `assets/`.
 
 ## Backup Scope & RBAC
