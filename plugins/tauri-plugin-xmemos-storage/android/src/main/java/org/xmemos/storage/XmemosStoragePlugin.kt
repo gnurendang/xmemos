@@ -30,6 +30,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
+import android.location.LocationRequest
 import android.media.MediaScannerConnection
 import android.os.Environment
 import android.os.Handler
@@ -60,6 +61,8 @@ import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import androidx.core.location.LocationManagerCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import android.os.CancellationSignal
 import androidx.fragment.app.FragmentActivity
 import app.tauri.annotation.ActivityCallback
@@ -78,6 +81,7 @@ import java.lang.ref.WeakReference
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 @InvokeArg
 class NomediaArgs {
@@ -181,6 +185,13 @@ class XmemosStoragePlugin(private val activity: Activity) : Plugin(activity) {
         internal const val ACTION_OPEN_MEMO_SHORTCUT = "org.xmemos.app.ACTION_OPEN_MEMO_SHORTCUT"
         internal const val EXTRA_MEMO_UID = "org.xmemos.app.EXTRA_MEMO_UID"
         private val MEMO_UID_REGEX = Regex("^[a-zA-Z0-9_-]{1,64}$")
+
+        private const val FRESH_CACHE_MAX_AGE_MS = 120_000L
+        private const val FINE_CACHE_MAX_ACCURACY_M = 150f
+        private const val COARSE_CACHE_MAX_ACCURACY_M = 500f
+        private const val LIVE_TOTAL_TIMEOUT_MS = 9_000L
+        private const val GPS_UPGRADE_GRACE_MS = 2_000L
+        private const val GOOD_ACCURACY_THRESHOLD_M = 100f
 
         private data class ShortcutBitmapPalette(
             val bgStops: IntArray,
@@ -428,10 +439,49 @@ class XmemosStoragePlugin(private val activity: Activity) : Plugin(activity) {
     @Volatile
     private var pendingShortcutMemoUid: String? = null
 
+    @Volatile
+    private var lastInsetsJs: String? = null
+
+    private fun installWindowInsetsBridge(webView: WebView) {
+        val webViewRef = WeakReference(webView)
+        ViewCompat.setOnApplyWindowInsetsListener(webView) { v, windowInsets ->
+            val bars = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            val imeVisible = windowInsets.isVisible(WindowInsetsCompat.Type.ime())
+            val density = v.resources.displayMetrics.density.coerceAtLeast(1f)
+            val topDp = Math.round(bars.top / density)
+            val bottomDp = if (imeVisible) 0 else Math.round(bars.bottom / density)
+            val leftDp = Math.round(bars.left / density)
+            val rightDp = Math.round(bars.right / density)
+            val js = "(function(){try{var s=document.documentElement.style;" +
+                "s.setProperty('--xm-android-inset-top','${topDp}px');" +
+                "s.setProperty('--xm-android-inset-bottom','${bottomDp}px');" +
+                "s.setProperty('--xm-android-inset-left','${leftDp}px');" +
+                "s.setProperty('--xm-android-inset-right','${rightDp}px');" +
+                "}catch(e){}})()"
+            lastInsetsJs = js
+            (v as? WebView)?.let { target ->
+                target.post { target.evaluateJavascript(js, null) }
+            }
+            windowInsets
+        }
+        ViewCompat.requestApplyInsets(webView)
+        val reinjectDelays = longArrayOf(0L, 150L, 500L, 1500L)
+        for (delayMs in reinjectDelays) {
+            webView.postDelayed({
+                val wv = webViewRef.get() ?: return@postDelayed
+                val js = lastInsetsJs ?: return@postDelayed
+                wv.evaluateJavascript(js, null)
+            }, delayMs)
+        }
+    }
+
     override fun load(webView: WebView) {
         super.load(webView)
         activeWebView = WeakReference(webView)
         XmemosStartupOptimizer.applyOnLoad(activity, webView)
+        installWindowInsetsBridge(webView)
         val componentActivity = activity as? ComponentActivity
         if (componentActivity != null && backCallbackRegistered.compareAndSet(false, true)) {
             componentActivity.onBackPressedDispatcher.addCallback(
@@ -1200,13 +1250,37 @@ class XmemosStoragePlugin(private val activity: Activity) : Plugin(activity) {
         return elapsedMs.coerceAtLeast(0L)
     }
 
-    private fun resolveLocationSuccess(invoke: Invoke, loc: Location) {
+    private fun locationScore(loc: Location): Double {
+        val ageSeconds = locationAgeMs(loc) / 1000.0
+        val accuracy = if (loc.hasAccuracy() && loc.accuracy > 0f) loc.accuracy.toDouble() else 1000.0
+        return ageSeconds * 5.0 + accuracy
+    }
+
+    private fun isBetterLiveFix(candidate: Location, current: Location?): Boolean {
+        if (current == null) return true
+        val candidateAcc = if (candidate.hasAccuracy() && candidate.accuracy > 0f) candidate.accuracy else Float.MAX_VALUE
+        val currentAcc = if (current.hasAccuracy() && current.accuracy > 0f) current.accuracy else Float.MAX_VALUE
+        return if (candidate.provider == LocationManager.GPS_PROVIDER && current.provider != LocationManager.GPS_PROVIDER) {
+            candidateAcc <= currentAcc * 1.5f
+        } else {
+            candidateAcc < currentAcc
+        }
+    }
+
+    private fun resolveLocationSuccess(
+        invoke: Invoke,
+        loc: Location,
+        stale: Boolean = false,
+        ageMs: Long = locationAgeMs(loc),
+    ) {
         val ret = JSObject()
         ret.put("ok", true)
         ret.put("latitude", loc.latitude)
         ret.put("longitude", loc.longitude)
         ret.put("accuracy", loc.accuracy.toDouble())
         ret.put("provider", loc.provider ?: "unknown")
+        ret.put("stale", stale)
+        ret.put("ageMs", ageMs)
         invoke.resolve(ret)
     }
 
@@ -1237,7 +1311,13 @@ class XmemosStoragePlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     private fun fetchCurrentLocationInternal(invoke: Invoke) {
-        val lm = activity.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        val activityRef = WeakReference(activity)
+        val ctx = activityRef.get()
+        if (ctx == null || ctx.isFinishing || ctx.isDestroyed) {
+            resolveLocationError(invoke, "UNAVAILABLE", "Activity is no longer active")
+            return
+        }
+        val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
         if (lm == null) {
             resolveLocationError(invoke, "UNAVAILABLE", "LocationManager service unavailable")
             return
@@ -1248,28 +1328,40 @@ class XmemosStoragePlugin(private val activity: Activity) : Plugin(activity) {
         }
 
         val hasFine = ContextCompat.checkSelfPermission(
-            activity,
+            ctx,
             Manifest.permission.ACCESS_FINE_LOCATION,
         ) == PackageManager.PERMISSION_GRANTED
 
-        val enabledProviders = buildList {
+        val raceProviders = buildList {
             if (
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                lm.allProviders.contains(LocationManager.FUSED_PROVIDER) &&
-                runCatching { lm.isProviderEnabled(LocationManager.FUSED_PROVIDER) }.getOrDefault(false)
+                runCatching {
+                    lm.hasProvider(LocationManager.FUSED_PROVIDER) &&
+                        lm.isProviderEnabled(LocationManager.FUSED_PROVIDER)
+                }.getOrDefault(false)
             ) {
                 add(LocationManager.FUSED_PROVIDER)
-            }
-            if (hasFine && runCatching { lm.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false)) {
-                add(LocationManager.GPS_PROVIDER)
             }
             if (runCatching { lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }.getOrDefault(false)) {
                 add(LocationManager.NETWORK_PROVIDER)
             }
+            if (hasFine && runCatching { lm.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false)) {
+                add(LocationManager.GPS_PROVIDER)
+            }
         }
 
-        var freshest: Location? = null
-        for (provider in enabledProviders) {
+        val cacheProviders = buildList {
+            addAll(raceProviders)
+            if (!contains(LocationManager.PASSIVE_PROVIDER)) {
+                add(LocationManager.PASSIVE_PROVIDER)
+            }
+        }
+
+        val maxFreshAccuracy = if (hasFine) FINE_CACHE_MAX_ACCURACY_M else COARSE_CACHE_MAX_ACCURACY_M
+        var bestFreshCandidate: Location? = null
+        var fallbackCandidate: Location? = null
+
+        for (provider in cacheProviders) {
             val candidate = try {
                 @Suppress("MissingPermission")
                 lm.getLastKnownLocation(provider)
@@ -1278,20 +1370,41 @@ class XmemosStoragePlugin(private val activity: Activity) : Plugin(activity) {
             } catch (_: Exception) {
                 null
             } ?: continue
-            if (freshest == null || locationAgeMs(candidate) < locationAgeMs(freshest)) {
-                freshest = candidate
+
+            val ageMs = locationAgeMs(candidate)
+            val isFreshAndAccurate = ageMs <= FRESH_CACHE_MAX_AGE_MS &&
+                candidate.hasAccuracy() &&
+                candidate.accuracy > 0f &&
+                candidate.accuracy <= maxFreshAccuracy
+
+            if (isFreshAndAccurate) {
+                if (bestFreshCandidate == null || locationScore(candidate) < locationScore(bestFreshCandidate)) {
+                    bestFreshCandidate = candidate
+                }
+            }
+            if (fallbackCandidate == null || locationScore(candidate) < locationScore(fallbackCandidate)) {
+                fallbackCandidate = candidate
             }
         }
 
-        if (freshest != null && locationAgeMs(freshest) < 120_000L) {
-            resolveLocationSuccess(invoke, freshest)
+        if (bestFreshCandidate != null) {
+            resolveLocationSuccess(
+                invoke,
+                bestFreshCandidate,
+                stale = false,
+                ageMs = locationAgeMs(bestFreshCandidate),
+            )
             return
         }
 
-        val primaryProvider = enabledProviders.firstOrNull()
-        if (primaryProvider == null) {
-            if (freshest != null) {
-                resolveLocationSuccess(invoke, freshest)
+        if (raceProviders.isEmpty()) {
+            if (fallbackCandidate != null) {
+                resolveLocationSuccess(
+                    invoke,
+                    fallbackCandidate,
+                    stale = true,
+                    ageMs = locationAgeMs(fallbackCandidate),
+                )
             } else {
                 resolveLocationError(invoke, "UNAVAILABLE", "No enabled location provider available")
             }
@@ -1299,50 +1412,128 @@ class XmemosStoragePlugin(private val activity: Activity) : Plugin(activity) {
         }
 
         val settled = AtomicBoolean(false)
-        val cancellationSignal = CancellationSignal()
         val handler = Handler(Looper.getMainLooper())
-        val timeoutRunnable = Runnable {
-            if (settled.compareAndSet(false, true)) {
-                cancellationSignal.cancel()
-                if (freshest != null) {
-                    resolveLocationSuccess(invoke, freshest)
-                } else {
-                    resolveLocationError(invoke, "TIMEOUT", "Location request timed out")
-                }
+        val stateLock = Any()
+        val signals = mutableListOf<CancellationSignal>()
+        val remainingProviders = AtomicInteger(raceProviders.size)
+        val gpsInFlight = AtomicBoolean(raceProviders.contains(LocationManager.GPS_PROVIDER))
+        var bestLiveFix: Location? = null
+        var graceRunnable: Runnable? = null
+        var timeoutRunnable: Runnable? = null
+
+        fun cleanup() {
+            synchronized(stateLock) {
+                graceRunnable?.let { handler.removeCallbacks(it) }
+                graceRunnable = null
+                timeoutRunnable?.let { handler.removeCallbacks(it) }
+                timeoutRunnable = null
+                signals.forEach { sig -> runCatching { sig.cancel() } }
+                signals.clear()
             }
         }
-        handler.postDelayed(timeoutRunnable, 12_000L)
 
-        try {
-            @Suppress("MissingPermission")
-            LocationManagerCompat.getCurrentLocation(
-                lm,
-                primaryProvider,
-                cancellationSignal,
-                ContextCompat.getMainExecutor(activity),
-            ) { loc ->
-                handler.removeCallbacks(timeoutRunnable)
-                if (!settled.compareAndSet(false, true)) return@getCurrentLocation
-                if (loc != null) {
-                    resolveLocationSuccess(invoke, loc)
-                } else if (freshest != null) {
-                    resolveLocationSuccess(invoke, freshest)
-                } else {
-                    resolveLocationError(invoke, "UNAVAILABLE", "Unable to determine current location")
+        fun settleWithLocation(loc: Location, stale: Boolean) {
+            if (!settled.compareAndSet(false, true)) return
+            cleanup()
+            resolveLocationSuccess(invoke, loc, stale = stale, ageMs = locationAgeMs(loc))
+        }
+
+        fun settleWithError(errorCode: String, errorMessage: String) {
+            if (!settled.compareAndSet(false, true)) return
+            cleanup()
+            resolveLocationError(invoke, errorCode, errorMessage)
+        }
+
+        fun settleBestAvailable(timeoutReached: Boolean) {
+            val live = synchronized(stateLock) { bestLiveFix }
+            when {
+                live != null -> settleWithLocation(live, stale = false)
+                fallbackCandidate != null -> settleWithLocation(fallbackCandidate, stale = true)
+                timeoutReached -> settleWithError("TIMEOUT", "Location request timed out")
+                else -> settleWithError("UNAVAILABLE", "Unable to determine current location")
+            }
+        }
+
+        val mainTimeout = Runnable { settleBestAvailable(timeoutReached = true) }
+        synchronized(stateLock) { timeoutRunnable = mainTimeout }
+        handler.postDelayed(mainTimeout, LIVE_TOTAL_TIMEOUT_MS)
+
+        val mainExecutor = ContextCompat.getMainExecutor(ctx)
+
+        for (provider in raceProviders) {
+            if (settled.get()) break
+            val signal = CancellationSignal()
+            synchronized(stateLock) { signals.add(signal) }
+
+            val handleProviderResult: (Location?) -> Unit = { loc ->
+                if (provider == LocationManager.GPS_PROVIDER) {
+                    gpsInFlight.set(false)
+                }
+                val remaining = remainingProviders.decrementAndGet()
+                if (!settled.get()) {
+                    if (loc != null) {
+                        synchronized(stateLock) {
+                            if (isBetterLiveFix(loc, bestLiveFix)) {
+                                bestLiveFix = loc
+                            }
+                        }
+                        val isGoodAccuracy = loc.hasAccuracy() && loc.accuracy <= GOOD_ACCURACY_THRESHOLD_M
+                        if (isGoodAccuracy || provider == LocationManager.GPS_PROVIDER) {
+                            settleWithLocation(loc, stale = false)
+                        } else if (gpsInFlight.get() && remaining > 0) {
+                            val scheduleGrace = synchronized(stateLock) {
+                                if (graceRunnable == null) {
+                                    val grace = Runnable { settleBestAvailable(timeoutReached = false) }
+                                    graceRunnable = grace
+                                    grace
+                                } else {
+                                    null
+                                }
+                            }
+                            if (scheduleGrace != null) {
+                                handler.postDelayed(scheduleGrace, GPS_UPGRADE_GRACE_MS)
+                            }
+                        } else {
+                            settleBestAvailable(timeoutReached = false)
+                        }
+                    } else if (remaining <= 0) {
+                        settleBestAvailable(timeoutReached = false)
+                    }
                 }
             }
-        } catch (e: Exception) {
-            handler.removeCallbacks(timeoutRunnable)
-            if (settled.compareAndSet(false, true)) {
-                if (freshest != null) {
-                    resolveLocationSuccess(invoke, freshest)
+
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val quality = when (provider) {
+                        LocationManager.GPS_PROVIDER -> LocationRequest.QUALITY_HIGH_ACCURACY
+                        LocationManager.FUSED_PROVIDER -> if (hasFine) {
+                            LocationRequest.QUALITY_HIGH_ACCURACY
+                        } else {
+                            LocationRequest.QUALITY_BALANCED_POWER_ACCURACY
+                        }
+                        else -> LocationRequest.QUALITY_BALANCED_POWER_ACCURACY
+                    }
+                    val request = LocationRequest.Builder(0L)
+                        .setQuality(quality)
+                        .setDurationMillis(LIVE_TOTAL_TIMEOUT_MS)
+                        .build()
+                    @Suppress("MissingPermission")
+                    lm.getCurrentLocation(provider, request, signal, mainExecutor) { loc ->
+                        handleProviderResult(loc)
+                    }
                 } else {
-                    resolveLocationError(
-                        invoke,
-                        "UNAVAILABLE",
-                        e.message ?: "Failed to request current location",
-                    )
+                    @Suppress("MissingPermission")
+                    LocationManagerCompat.getCurrentLocation(
+                        lm,
+                        provider,
+                        signal,
+                        mainExecutor,
+                    ) { loc ->
+                        handleProviderResult(loc)
+                    }
                 }
+            } catch (_: Exception) {
+                handleProviderResult(null)
             }
         }
     }

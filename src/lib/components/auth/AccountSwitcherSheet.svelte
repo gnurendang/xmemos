@@ -173,8 +173,8 @@
 		>
 			<div
 				class="space-y-3.5 px-4 pt-2.5 {pendingUser
-					? 'pb-4'
-					: 'pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-4'}"
+					? 'pb-[calc(var(--xm-safe-bottom,0px)+1rem)]'
+					: 'pb-[calc(var(--xm-safe-bottom,0px)+1.25rem)] sm:pb-4'}"
 			>
 				{#if !pendingUser}
 					<!-- Native iOS Sheet Grabber -->

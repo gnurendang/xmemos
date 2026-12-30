@@ -39,8 +39,8 @@
 	} from '#lib/utils/geocode.ts';
 	import {
 		getCurrentPositionUnified,
-		openExternalMapLocation,
-		type GeoErrorCode
+		getGeoErrorToastKey,
+		openExternalMapLocation
 	} from '#lib/utils/geolocation.ts';
 	import { isAndroidTauri } from '#lib/utils/platform.ts';
 	import AppShell from '#lib/components/layout/AppShell.svelte';
@@ -80,6 +80,7 @@
 
 	let pinGeocodeSeq = 0;
 	let reverseAbort: AbortController | null = null;
+	let gpsAbortController: AbortController | null = null;
 
 	let focusMemoUid = $derived(page.url.searchParams.get('memo'));
 
@@ -137,6 +138,14 @@
 			reverseAbort.abort();
 			reverseAbort = null;
 		}
+	}
+
+	function cancelPendingGps(): void {
+		if (gpsAbortController) {
+			gpsAbortController.abort();
+			gpsAbortController = null;
+		}
+		locatingGps = false;
 	}
 
 	function handleSearchInput(): void {
@@ -230,28 +239,27 @@
 		}
 	}
 
-	function getGeoErrorToast(code?: GeoErrorCode): string {
-		if (code === 'PERMISSION_DENIED') return i18n.t('map.gpsPermissionDenied');
-		if (code === 'LOCATION_DISABLED') return i18n.t('map.gpsDisabled');
-		if (code === 'TIMEOUT') return i18n.t('map.gpsTimeout');
-		return i18n.t('map.gpsUnavailable');
-	}
-
 	async function handleLocateMe(): Promise<void> {
-		if (locatingGps) return;
+		cancelPendingGps();
+		const controller = new AbortController();
+		gpsAbortController = controller;
 		locatingGps = true;
 		try {
-			const res = await getCurrentPositionUnified();
+			const res = await getCurrentPositionUnified({ signal: controller.signal });
+			if (controller.signal.aborted || gpsAbortController !== controller) return;
 			if (res.ok && typeof res.latitude === 'number' && typeof res.longitude === 'number') {
 				handleDropPin(res.latitude, res.longitude);
 				void tick().then(() => {
 					mapCanvasRef?.fitAllResults();
 				});
 			} else {
-				toastState.show(getGeoErrorToast(res.errorCode), 'error');
+				toastState.show(i18n.t(getGeoErrorToastKey(res.errorCode)), 'error');
 			}
 		} finally {
-			locatingGps = false;
+			if (gpsAbortController === controller) {
+				gpsAbortController = null;
+				locatingGps = false;
+			}
 		}
 	}
 
@@ -372,6 +380,7 @@
 	onDestroy(() => {
 		cancelPendingSearch();
 		cancelPendingReverse();
+		cancelPendingGps();
 	});
 
 	$effect(() => {

@@ -3,6 +3,17 @@
 All notable changes to **Xmemos** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.17] - 2026-12-30
+
+### Fixed
+- **100% FOSS Multi-Provider Android GPS & Desktop Geolocation (`XmemosStoragePlugin.kt`, `AndroidManifest.xml`, `models.rs`, `desktop.rs`, `src-tauri/src/commands/system.rs`, `src/lib/utils/geolocation.ts`, `MemoLocationPicker.svelte`, `src/routes/map/+page.svelte`):** Replaced single-provider `firstOrNull()` lookup with an accuracy-scored cache scan (including `PASSIVE_PROVIDER`) and concurrent race across `FUSED_PROVIDER` (API 31+), `NETWORK_PROVIDER`, and `GPS_PROVIDER` (if fine) using `LocationRequest.Builder` (API 31+) and `LocationManagerCompat` (API 24-30) with `stale`/`ageMs` metadata, `android.hardware.location.network` (`required="false"`), W3C `mapGeolocationErrorCode(2) -> 'UNAVAILABLE'`, outer JS timeout guard, fast desktop low-accuracy path, shared `getGeoErrorToastKey`, and `AbortSignal` cancellation.
+- **Nested Memo Detail Back-Navigation (`src/lib/state/nav-history.svelte.ts`, `src/lib/state/nav-history.test.ts`, `AppShell.svelte`, `src/routes/memo/[uid]/+page.svelte`, `src/routes/+layout.svelte`):** Added a reactive navigation history stack synced via `afterNavigate` and wired through `AppShell` `onBack` for 1:1 Desktop and Android nested back-navigation (`window.history.back()` when `stack.length > 1`, `Alt+ArrowLeft`/`Meta+[` shortcut), dynamic `backLabel`, and `goto(..., { replace: true })` anti-loop handling on deep-links, archive, and delete without extra breadcrumb chrome.
+- **Android Edge-to-Edge WindowInsets Bridge & Safe-Area Tokens (`XmemosStoragePlugin.kt`, `src/app.css`, `AccountSwitcherSheet.svelte`, `MemoActionsSheet.svelte`, `ImageLightbox.svelte`, `MemoEditor.svelte`, `AppShell.svelte`, `src/routes/+layout.svelte`):** Added a non-consuming `ViewCompat.setOnApplyWindowInsetsListener` CSS custom property bridge (`--xm-android-inset-*`, clamped to `0px` bottom when IME is visible) without overwriting Tauri's `WebViewClient`, unified `--xm-safe-*` tokens with `html.xm-kb-open { --xm-safe-bottom: 0px; }`, and migrated all mobile bottom sheets, bars, lightboxes, and toast spacing to `calc(var(--xm-safe-bottom, 0px) + ...)` and `--xm-safe-top`.
+- **Single-Row Mobile Composer Auto-Save Layout (`MemoEditor.svelte`):** Moved `autoSaveControls(true)` inline onto the mobile metadata row (`< md` when `!isCommentMode`), removed the wrapped `w-full` row, locked the visibility/timestamp row to `flex-nowrap`, and preserved `truncate` on saving/saved/failed spans plus `shrink-0` on `Retry` and `charCount` for 360px `id`/`es` viewports.
+
+### Changed
+- Bumped version from `1.0.16` to `1.0.17` (`versionCode = 1000017`).
+
 ## [1.0.16] - 2026-12-30
 
 ### Added

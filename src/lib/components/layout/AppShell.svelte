@@ -104,6 +104,7 @@
 		subtitle?: string;
 		backHref?: string;
 		backLabel?: string;
+		onBack?: () => void;
 		showFab?: boolean;
 		showRightRail?: boolean;
 		onCompose?: () => void;
@@ -120,6 +121,7 @@
 		subtitle,
 		backHref,
 		backLabel,
+		onBack,
 		showFab = true,
 		showRightRail,
 		onCompose,
@@ -344,7 +346,7 @@
 				<NavbarBackLink
 					text={backLabel ?? i18n.t('nav.back')}
 					class={isTopLevelSidebarRoute ? 'md:hidden' : ''}
-					onclick={() => goto(backHref)}
+					onclick={() => (onBack ? onBack() : goto(backHref))}
 				/>
 			{:else}
 				<Link
@@ -538,7 +540,7 @@
 					<button
 						type="button"
 						class="xm-macos-toolbar-btn !px-2"
-						onclick={() => goto(backHref)}
+						onclick={() => (onBack ? onBack() : goto(backHref))}
 					>
 						<ChevronLeft class="h-4 w-4 shrink-0" aria-hidden="true" />
 						<span class="text-[13px] font-medium">{backLabel ?? i18n.t('nav.back')}</span>
@@ -612,7 +614,7 @@
 
 		<!-- Responsive Content Row: Mobile (1-col) | Tablet/iPad md (2-col 228px+1fr) | Desktop lg (macOS Flex Split) -->
 		<div
-			class="mx-auto grid w-full grid-cols-1 gap-4 px-3 pt-2.5 pb-[calc(env(safe-area-inset-bottom,0px)+8.5rem)] md:min-h-0 md:flex-1 md:overflow-hidden md:grid-cols-[228px_minmax(0,1fr)] md:gap-5 md:px-5 md:pt-0 md:pb-0 lg:mx-0 lg:flex lg:max-w-none lg:gap-0 lg:px-0"
+			class="mx-auto grid w-full grid-cols-1 gap-4 px-3 pt-2.5 pb-[calc(var(--xm-safe-bottom,0px)+8.5rem)] md:min-h-0 md:flex-1 md:overflow-hidden md:grid-cols-[228px_minmax(0,1fr)] md:gap-5 md:px-5 md:pt-0 md:pb-0 lg:mx-0 lg:flex lg:max-w-none lg:gap-0 lg:px-0"
 		>
 			<!-- Tablet/iPad Only (768px–1023px): Original Sticky Left Rail (100% preserved) -->
 			<aside
@@ -705,7 +707,7 @@
 	{#if showFab && authState.isAuthenticated && onCompose && !keyboardState.open}
 		<Fab
 			aria-label={i18n.t('nav.createMemo')}
-			class="fixed right-4 bottom-[calc(env(safe-area-inset-bottom,0px)+5.75rem)] z-30 !h-13 !w-13 !shadow-lg transition-transform active:scale-95 md:hidden"
+			class="fixed right-4 bottom-[calc(var(--xm-safe-bottom,0px)+5.75rem)] z-30 !h-13 !w-13 !shadow-lg transition-transform active:scale-95 md:hidden"
 			onclick={onCompose}
 		>
 			{#snippet icon()}

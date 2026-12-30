@@ -417,7 +417,7 @@
 	{:else}
 		<!-- Mobile & Tablet (< 1024px): Ultra-lightweight 60/120fps GPU-composited iOS Action Sheet -->
 		<div
-			class="xm-action-sheet-root fixed right-0 left-0 z-[75] flex items-end justify-center px-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+			class="xm-action-sheet-root fixed right-0 left-0 z-[75] flex items-end justify-center px-2.5 pb-[calc(var(--xm-safe-bottom,0px)+0.75rem)]"
 			style="top: var(--xm-vvt, 0px); height: var(--xm-vvh, 100dvh);"
 			role="dialog"
 			aria-modal="true"

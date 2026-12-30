@@ -17,16 +17,62 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({
+	invoke: vi.fn(),
+	isAndroidTauri: vi.fn(() => false),
+	isDesktopTauri: vi.fn(() => false)
+}));
+
+vi.mock('@tauri-apps/api/core', () => ({
+	invoke: mocks.invoke
+}));
+
+vi.mock('#lib/utils/platform.ts', () => ({
+	isAndroidTauri: mocks.isAndroidTauri,
+	isDesktopTauri: mocks.isDesktopTauri
+}));
+
 import {
 	buildGeoUri,
 	buildOsmWebUrl,
+	getCurrentPositionUnified,
+	getGeoErrorToastKey,
 	mapGeolocationErrorCode,
 	mapNativeGeoErrorCode,
 	normalizeCoords
 } from './geolocation.ts';
 
+function setMockGeolocation(getCurrentPosition: unknown) {
+	Object.defineProperty(globalThis, 'navigator', {
+		configurable: true,
+		value: {
+			geolocation: {
+				getCurrentPosition
+			}
+		}
+	});
+}
+
 describe('geolocation utilities', () => {
+	const originalNavigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+
+	beforeEach(() => {
+		mocks.invoke.mockReset();
+		mocks.isAndroidTauri.mockReturnValue(false);
+		mocks.isDesktopTauri.mockReturnValue(false);
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+		if (originalNavigatorDescriptor) {
+			Object.defineProperty(globalThis, 'navigator', originalNavigatorDescriptor);
+		} else {
+			Reflect.deleteProperty(globalThis, 'navigator');
+		}
+	});
+
 	describe('normalizeCoords', () => {
 		it('rounds coordinates to 6 decimal places', () => {
 			expect(normalizeCoords(-6.20881234, 106.8456789)).toEqual({
@@ -91,7 +137,7 @@ describe('geolocation utilities', () => {
 	describe('error code mapping', () => {
 		it('maps W3C GeolocationPositionError numeric codes', () => {
 			expect(mapGeolocationErrorCode(1)).toBe('PERMISSION_DENIED');
-			expect(mapGeolocationErrorCode(2)).toBe('LOCATION_DISABLED');
+			expect(mapGeolocationErrorCode(2)).toBe('UNAVAILABLE');
 			expect(mapGeolocationErrorCode(3)).toBe('TIMEOUT');
 			expect(mapGeolocationErrorCode(0)).toBe('UNAVAILABLE');
 			expect(mapGeolocationErrorCode(99)).toBe('UNAVAILABLE');
@@ -103,6 +149,130 @@ describe('geolocation utilities', () => {
 			expect(mapNativeGeoErrorCode('TIMEOUT')).toBe('TIMEOUT');
 			expect(mapNativeGeoErrorCode('OTHER')).toBe('UNAVAILABLE');
 			expect(mapNativeGeoErrorCode(undefined)).toBe('UNAVAILABLE');
+		});
+
+		it('maps GeoErrorCode values to shared i18n toast keys', () => {
+			expect(getGeoErrorToastKey('PERMISSION_DENIED')).toBe('map.gpsPermissionDenied');
+			expect(getGeoErrorToastKey('LOCATION_DISABLED')).toBe('map.gpsDisabled');
+			expect(getGeoErrorToastKey('TIMEOUT')).toBe('map.gpsTimeout');
+			expect(getGeoErrorToastKey('UNAVAILABLE')).toBe('map.gpsUnavailable');
+			expect(getGeoErrorToastKey(undefined)).toBe('map.gpsUnavailable');
+		});
+	});
+
+	describe('getCurrentPositionUnified', () => {
+		it('returns UNAVAILABLE immediately when signal is already aborted', async () => {
+			const controller = new AbortController();
+			controller.abort();
+			const getCurrentPosition = vi.fn();
+			setMockGeolocation(getCurrentPosition);
+
+			const res = await getCurrentPositionUnified({ signal: controller.signal });
+
+			expect(res.ok).toBe(false);
+			expect(res.errorCode).toBe('UNAVAILABLE');
+			expect(getCurrentPosition).not.toHaveBeenCalled();
+		});
+
+		it('resolves cleanly with UNAVAILABLE when aborted mid-flight', async () => {
+			const controller = new AbortController();
+			const getCurrentPosition = vi.fn(() => {
+				// Never invokes success or error callback
+			});
+			setMockGeolocation(getCurrentPosition);
+
+			const pending = getCurrentPositionUnified({ signal: controller.signal });
+			controller.abort();
+			const res = await pending;
+
+			expect(res.ok).toBe(false);
+			expect(res.errorCode).toBe('UNAVAILABLE');
+		});
+
+		it('resolves with TIMEOUT via outer JS safety guard if browser callback hangs', async () => {
+			vi.useFakeTimers();
+			const getCurrentPosition = vi.fn(() => {
+				// Simulates stuck permission prompt or WebKitGTK GeoClue2 hang
+			});
+			setMockGeolocation(getCurrentPosition);
+
+			const pending = getCurrentPositionUnified();
+			await vi.advanceTimersByTimeAsync(7_000);
+			const res = await pending;
+
+			expect(res.ok).toBe(false);
+			expect(res.errorCode).toBe('TIMEOUT');
+			expect(getCurrentPosition).toHaveBeenCalledTimes(1);
+		});
+
+		it('uses fast low-accuracy path on desktop without GNSS cold-start retry', async () => {
+			const getCurrentPosition = vi.fn(
+				(
+					success: PositionCallback,
+					_error?: PositionErrorCallback | null,
+					options?: PositionOptions
+				) => {
+					expect(options?.enableHighAccuracy).toBe(false);
+					expect(options?.timeout).toBe(5_000);
+					expect(options?.maximumAge).toBe(300_000);
+					success({
+						coords: {
+							latitude: -6.4024844,
+							longitude: 106.7942431,
+							accuracy: 25
+						}
+					} as GeolocationPosition);
+				}
+			);
+			setMockGeolocation(getCurrentPosition);
+
+			const res = await getCurrentPositionUnified();
+
+			expect(res).toEqual({
+				ok: true,
+				latitude: -6.402484,
+				longitude: 106.794243,
+				accuracy: 25
+			});
+			expect(getCurrentPosition).toHaveBeenCalledTimes(1);
+		});
+
+		it('forwards stale and ageMs from Android native plugin response', async () => {
+			mocks.isAndroidTauri.mockReturnValue(true);
+			mocks.invoke.mockResolvedValue({
+				ok: true,
+				latitude: -6.4024844,
+				longitude: 106.7942431,
+				accuracy: 42,
+				provider: 'passive',
+				stale: true,
+				ageMs: 185_000
+			});
+
+			const res = await getCurrentPositionUnified();
+
+			expect(mocks.invoke).toHaveBeenCalledWith('system_get_current_location');
+			expect(res).toEqual({
+				ok: true,
+				latitude: -6.402484,
+				longitude: 106.794243,
+				accuracy: 42,
+				stale: true,
+				ageMs: 185_000
+			});
+		});
+
+		it('honors AbortSignal on Android native path when aborted while awaiting invoke', async () => {
+			mocks.isAndroidTauri.mockReturnValue(true);
+			const controller = new AbortController();
+			mocks.invoke.mockImplementation(() => new Promise(() => {}));
+
+			const pending = getCurrentPositionUnified({ signal: controller.signal });
+			controller.abort();
+			const res = await pending;
+
+			expect(res.ok).toBe(false);
+			expect(res.errorCode).toBe('UNAVAILABLE');
 		});
 	});
 });

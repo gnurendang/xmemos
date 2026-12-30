@@ -107,6 +107,16 @@
 	--xm-segment-active-border: rgba(15, 23, 42, 0.22);
 	--xm-segment-active-text: #0f172a;
 	--xm-segment-inactive-text: #475569;
+
+	/* Unified safe-area tokens (native env() + Android WindowInsetsCompat CSS bridge via max() to prevent double-padding) */
+	--xm-safe-top: max(env(safe-area-inset-top, 0px), var(--xm-android-inset-top, 0px));
+	--xm-safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--xm-android-inset-bottom, 0px));
+	--xm-safe-left: max(env(safe-area-inset-left, 0px), var(--xm-android-inset-left, 0px));
+	--xm-safe-right: max(env(safe-area-inset-right, 0px), var(--xm-android-inset-right, 0px));
+}
+
+html.xm-kb-open {
+	--xm-safe-bottom: 0px;
 }
 
 .dark {
@@ -1683,7 +1693,7 @@ input[type='search']::-webkit-search-results-decoration {
 	bottom: 0;
 	left: 0;
 	z-index: 30;
-	padding: 0 14px max(10px, env(safe-area-inset-bottom));
+	padding: 0 14px calc(var(--xm-safe-bottom, 0px) + 10px);
 	pointer-events: none;
 	transform: translate3d(0, 0, 0);
 	transition:

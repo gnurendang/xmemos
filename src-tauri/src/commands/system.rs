@@ -617,6 +617,8 @@ pub async fn system_get_current_location(
             provider: None,
             error_code: Some("UNAVAILABLE".to_string()),
             error_message: Some("Native GPS location is Android-only".to_string()),
+            stale: None,
+            age_ms: None,
         })
     }
 }

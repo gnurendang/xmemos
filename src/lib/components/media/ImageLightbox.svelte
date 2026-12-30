@@ -264,7 +264,7 @@
 	>
 		<!-- Top Bar: Filename (left), Info + Download + Close (right) -->
 		<header
-			class="relative z-20 flex shrink-0 items-center justify-between gap-3 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5"
+			class="relative z-20 flex shrink-0 items-center justify-between gap-3 px-4 pt-[calc(var(--xm-safe-top,0px)+0.75rem)] pb-2.5"
 		>
 			<div class="flex min-w-0 flex-1 items-center gap-2">
 				<span class="truncate text-sm font-medium text-white/95">{media.filename}</span>
@@ -405,7 +405,7 @@
 
 		<!-- Official Memos Floating Bottom Zoom & Rotate Pill Toolbar -->
 		<footer
-			class="relative z-20 flex shrink-0 items-center justify-center px-4 pt-2.5 pb-[max(1rem,env(safe-area-inset-bottom))]"
+			class="relative z-20 flex shrink-0 items-center justify-center px-4 pt-2.5 pb-[calc(var(--xm-safe-bottom,0px)+1rem)]"
 		>
 			<div
 				class="inline-flex items-center gap-1 rounded-2xl border border-white/15 bg-[#1c1c1e]/85 p-1.5 text-white shadow-2xl backdrop-blur-xl"

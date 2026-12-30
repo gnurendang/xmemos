@@ -27,9 +27,17 @@ export interface UnifiedGeoResult {
 	latitude?: number;
 	longitude?: number;
 	accuracy?: number;
+	stale?: boolean;
+	ageMs?: number;
 	errorCode?: GeoErrorCode;
 	errorMessage?: string;
 }
+
+export type GeoErrorToastKey =
+	| 'map.gpsPermissionDenied'
+	| 'map.gpsDisabled'
+	| 'map.gpsTimeout'
+	| 'map.gpsUnavailable';
 
 interface NativeGeoResult {
 	ok: boolean;
@@ -37,6 +45,8 @@ interface NativeGeoResult {
 	longitude?: number;
 	accuracy?: number;
 	provider?: string;
+	stale?: boolean;
+	ageMs?: number;
 	errorCode?: string;
 	errorMessage?: string;
 }
@@ -72,7 +82,7 @@ export function normalizeCoords(lat: number, lng: number): { latitude: number; l
  */
 export function mapGeolocationErrorCode(code: number): GeoErrorCode {
 	if (code === 1) return 'PERMISSION_DENIED';
-	if (code === 2) return 'LOCATION_DISABLED';
+	if (code === 2) return 'UNAVAILABLE';
 	if (code === 3) return 'TIMEOUT';
 	return 'UNAVAILABLE';
 }
@@ -85,6 +95,16 @@ export function mapNativeGeoErrorCode(code?: string): GeoErrorCode {
 	if (code === 'LOCATION_DISABLED') return 'LOCATION_DISABLED';
 	if (code === 'TIMEOUT') return 'TIMEOUT';
 	return 'UNAVAILABLE';
+}
+
+/**
+ * Map a unified GeoErrorCode to its shared i18n toast message key.
+ */
+export function getGeoErrorToastKey(code?: GeoErrorCode): GeoErrorToastKey {
+	if (code === 'PERMISSION_DENIED') return 'map.gpsPermissionDenied';
+	if (code === 'LOCATION_DISABLED') return 'map.gpsDisabled';
+	if (code === 'TIMEOUT') return 'map.gpsTimeout';
+	return 'map.gpsUnavailable';
 }
 
 /**
@@ -110,9 +130,102 @@ export function buildOsmWebUrl(lat: number, lng: number, zoom = 16): string {
 	return `https://www.openstreetmap.org/?mlat=${latStr}&mlon=${lngStr}#map=${safeZoom}/${latStr}/${lngStr}`;
 }
 
-function getBrowserPosition(options: PositionOptions): Promise<GeolocationPosition> {
+function getBrowserPosition(
+	options: PositionOptions,
+	signal?: AbortSignal
+): Promise<GeolocationPosition> {
 	return new Promise((resolve, reject) => {
-		navigator.geolocation.getCurrentPosition(resolve, reject, options);
+		if (signal?.aborted) {
+			reject({ code: 0, message: 'Aborted' });
+			return;
+		}
+
+		let settled = false;
+		const safetyTimeoutMs = (typeof options.timeout === 'number' ? options.timeout : 5_000) + 1_500;
+		let safetyTimer: ReturnType<typeof setTimeout> | null = null;
+
+		const cleanup = () => {
+			if (safetyTimer !== null) {
+				clearTimeout(safetyTimer);
+				safetyTimer = null;
+			}
+			signal?.removeEventListener('abort', handleAbort);
+		};
+
+		const settleResolve = (position: GeolocationPosition) => {
+			if (settled) return;
+			settled = true;
+			cleanup();
+			resolve(position);
+		};
+
+		const settleReject = (err: unknown) => {
+			if (settled) return;
+			settled = true;
+			cleanup();
+			reject(err);
+		};
+
+		const handleAbort = () => {
+			settleReject({ code: 0, message: 'Aborted' });
+		};
+
+		signal?.addEventListener('abort', handleAbort, { once: true });
+		safetyTimer = setTimeout(() => {
+			settleReject({ code: 3, message: 'Geolocation timed out' });
+		}, safetyTimeoutMs);
+
+		try {
+			navigator.geolocation.getCurrentPosition(settleResolve, settleReject, options);
+		} catch (err) {
+			settleReject(err);
+		}
+	});
+}
+
+const NATIVE_GEO_OUTER_TIMEOUT_MS = 12_000;
+
+function invokeWithAbort<T>(
+	promise: Promise<T>,
+	signal?: AbortSignal,
+	timeoutMs = NATIVE_GEO_OUTER_TIMEOUT_MS
+): Promise<T> {
+	if (signal?.aborted) {
+		return Promise.reject(new Error('Aborted'));
+	}
+	return new Promise<T>((resolve, reject) => {
+		let settled = false;
+		const cleanup = () => {
+			clearTimeout(timer);
+			signal?.removeEventListener('abort', handleAbort);
+		};
+		const handleAbort = () => {
+			if (settled) return;
+			settled = true;
+			cleanup();
+			reject(new Error('Aborted'));
+		};
+		const timer = setTimeout(() => {
+			if (settled) return;
+			settled = true;
+			cleanup();
+			reject(Object.assign(new Error('Native geolocation timeout'), { code: 3 }));
+		}, timeoutMs);
+		signal?.addEventListener('abort', handleAbort, { once: true });
+		promise.then(
+			(value) => {
+				if (settled) return;
+				settled = true;
+				cleanup();
+				resolve(value);
+			},
+			(err: unknown) => {
+				if (settled) return;
+				settled = true;
+				cleanup();
+				reject(err);
+			}
+		);
 	});
 }
 
@@ -127,20 +240,36 @@ function isGeoErrorLike(err: unknown): err is { code: number; message?: string }
 
 /**
  * Retrieve the user's current position across Android Tauri (100% FOSS LocationManager),
- * Desktop Tauri, and Web browsers with automatic low-accuracy retry on timeout/unavailable.
+ * Desktop Tauri, and Web browsers with outer timeout safety guard and AbortSignal support.
  */
-export async function getCurrentPositionUnified(): Promise<UnifiedGeoResult> {
+export async function getCurrentPositionUnified(options?: {
+	signal?: AbortSignal;
+}): Promise<UnifiedGeoResult> {
+	const signal = options?.signal;
+	if (signal?.aborted) {
+		return { ok: false, errorCode: 'UNAVAILABLE', errorMessage: 'Aborted' };
+	}
+
 	if (isAndroidTauri()) {
 		try {
-			const res = await invoke<NativeGeoResult>('system_get_current_location');
+			const res = await invokeWithAbort(
+				invoke<NativeGeoResult>('system_get_current_location'),
+				signal
+			);
+			if (signal?.aborted) {
+				return { ok: false, errorCode: 'UNAVAILABLE', errorMessage: 'Aborted' };
+			}
 			if (res.ok && typeof res.latitude === 'number' && typeof res.longitude === 'number') {
 				const normalized = normalizeCoords(res.latitude, res.longitude);
-				return {
+				const result: UnifiedGeoResult = {
 					ok: true,
 					latitude: normalized.latitude,
 					longitude: normalized.longitude,
 					accuracy: typeof res.accuracy === 'number' ? res.accuracy : undefined
 				};
+				if (typeof res.stale === 'boolean') result.stale = res.stale;
+				if (typeof res.ageMs === 'number') result.ageMs = res.ageMs;
+				return result;
 			}
 			return {
 				ok: false,
@@ -150,7 +279,7 @@ export async function getCurrentPositionUnified(): Promise<UnifiedGeoResult> {
 		} catch (err) {
 			return {
 				ok: false,
-				errorCode: 'UNAVAILABLE',
+				errorCode: isGeoErrorLike(err) ? mapGeolocationErrorCode(err.code) : 'UNAVAILABLE',
 				errorMessage: err instanceof Error ? err.message : String(err)
 			};
 		}
@@ -161,11 +290,17 @@ export async function getCurrentPositionUnified(): Promise<UnifiedGeoResult> {
 	}
 
 	try {
-		const pos = await getBrowserPosition({
-			enableHighAccuracy: true,
-			timeout: 6000,
-			maximumAge: 60_000
-		});
+		const pos = await getBrowserPosition(
+			{
+				enableHighAccuracy: false,
+				timeout: 5_000,
+				maximumAge: 300_000
+			},
+			signal
+		);
+		if (signal?.aborted) {
+			return { ok: false, errorCode: 'UNAVAILABLE', errorMessage: 'Aborted' };
+		}
 		const normalized = normalizeCoords(pos.coords.latitude, pos.coords.longitude);
 		return {
 			ok: true,
@@ -174,38 +309,10 @@ export async function getCurrentPositionUnified(): Promise<UnifiedGeoResult> {
 			accuracy: pos.coords.accuracy
 		};
 	} catch (err) {
-		const code = isGeoErrorLike(err) ? err.code : 0;
-		if (code === 2 || code === 3) {
-			try {
-				const fallbackPos = await getBrowserPosition({
-					enableHighAccuracy: false,
-					timeout: 6000,
-					maximumAge: 300_000
-				});
-				const normalized = normalizeCoords(
-					fallbackPos.coords.latitude,
-					fallbackPos.coords.longitude
-				);
-				return {
-					ok: true,
-					latitude: normalized.latitude,
-					longitude: normalized.longitude,
-					accuracy: fallbackPos.coords.accuracy
-				};
-			} catch (retryErr) {
-				const retryCode = isGeoErrorLike(retryErr) ? retryErr.code : code;
-				return {
-					ok: false,
-					errorCode: mapGeolocationErrorCode(retryCode),
-					errorMessage:
-						retryErr instanceof Error
-							? retryErr.message
-							: isGeoErrorLike(retryErr)
-								? retryErr.message
-								: undefined
-				};
-			}
+		if (signal?.aborted) {
+			return { ok: false, errorCode: 'UNAVAILABLE', errorMessage: 'Aborted' };
 		}
+		const code = isGeoErrorLike(err) ? err.code : 0;
 		return {
 			ok: false,
 			errorCode: mapGeolocationErrorCode(code),

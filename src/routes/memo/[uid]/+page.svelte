@@ -32,6 +32,7 @@
 	import { authState } from '#lib/state/auth.svelte.ts';
 	import { confirmDeleteState } from '#lib/state/confirm-delete.svelte.ts';
 	import { filterState } from '#lib/state/filters.svelte.ts';
+	import { navHistory } from '#lib/state/nav-history.svelte.ts';
 	import { toastState } from '#lib/state/toast.svelte.ts';
 	import AppShell from '#lib/components/layout/AppShell.svelte';
 	import MemoCard from '#lib/components/memo/MemoCard.svelte';
@@ -70,9 +71,24 @@
 			});
 		}
 	});
+	const backLabel = $derived.by(() => {
+		const prev = navHistory.previousPath();
+		if (!prev || prev === '/') return i18n.t('nav.home');
+		if (prev.startsWith('/memo/')) return i18n.t('nav.back');
+		if (prev.startsWith('/archived')) return i18n.t('nav.archived');
+		if (prev.startsWith('/inbox')) return i18n.t('nav.inbox');
+		if (prev.startsWith('/map')) return i18n.t('nav.map');
+		return i18n.t('nav.back');
+	});
 </script>
 
-<AppShell title={i18n.t('memo.detailTitle')} backHref="/" backLabel={i18n.t('nav.home')} showFab={false}>
+<AppShell
+	title={i18n.t('memo.detailTitle')}
+	backHref="/"
+	{backLabel}
+	onBack={() => void navHistory.goBack('/')}
+	showFab={false}
+>
 	{#snippet desktopLeftControls()}
 		<TimelineDisplayMenu sidebarMode />
 	{/snippet}
@@ -101,7 +117,7 @@
 				onArchive={async (v) => {
 					await memoApi.update({ id: v.memo.id, rowStatus: 'ARCHIVED' });
 					toastState.show(i18n.t('home.memoArchived'), 'info');
-					await goto('/');
+					await navHistory.replaceBack('/');
 				}}
 				onDelete={(v) => {
 					void confirmDeleteState.run({
@@ -111,7 +127,7 @@
 						onConfirm: async () => {
 							await memoApi.delete(v.memo.id);
 							toastState.show(i18n.t('home.memoDeleted'), 'info');
-							await goto('/');
+							await navHistory.replaceBack('/');
 						}
 					});
 				}}

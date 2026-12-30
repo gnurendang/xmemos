@@ -1681,7 +1681,7 @@
 			aria-pressed={autoSaveEnabled}
 			title={i18n.t(autoSaveEnabled ? 'editor.autoSaveOn' : 'editor.autoSave')}
 			class="inline-flex shrink-0 items-center gap-1.5 rounded-xl border font-semibold transition-colors cursor-pointer {compact
-				? 'h-8 px-2 text-[11px]'
+				? "relative h-8 px-2 text-[11px] before:absolute before:-inset-y-1.5 before:inset-x-0 before:content-['']"
 				: 'h-9 px-2.5 text-xs'} {autoSaveEnabled
 				? 'border-[var(--xm-accent-border)] bg-[var(--xm-accent-soft)] xm-text-accent'
 				: 'border-[var(--xm-divider)] bg-[var(--xm-surface-subtle)] xm-text-secondary hover:bg-[var(--xm-surface-hover)] hover:text-[var(--xm-text-primary)]'}"
@@ -1706,10 +1706,10 @@
 			>
 				{#if autoSaveStatus === 'saving'}
 					<Loader2 class="h-3 w-3 shrink-0 animate-spin xm-text-accent" aria-hidden="true" />
-					<span class="xm-text-secondary">{i18n.t('editor.autoSaveSaving')}</span>
+					<span class="truncate xm-text-secondary">{i18n.t('editor.autoSaveSaving')}</span>
 				{:else if autoSaveStatus === 'saved'}
 					<Check class="h-3 w-3 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-					<span class="text-emerald-700 dark:text-emerald-300">{i18n.t('editor.autoSaveSaved')}</span>
+					<span class="truncate text-emerald-700 dark:text-emerald-300">{i18n.t('editor.autoSaveSaved')}</span>
 				{:else if autoSaveStatus === 'error'}
 					<AlertCircle class="h-3 w-3 shrink-0 text-rose-600 dark:text-rose-400" aria-hidden="true" />
 					<span class="truncate text-rose-700 dark:text-rose-300" title={autoSaveError ?? ''}>
@@ -1819,7 +1819,7 @@
 			></div>
 			<!-- Mobile (<768px): Native iOS Top Navigation Bar (Cancel | Title | Primary Save) -->
 			<div
-				class="flex min-h-[52px] shrink-0 items-center justify-between gap-2 border-b border-[var(--xm-divider)] px-2 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1.5 md:hidden"
+				class="flex min-h-[52px] shrink-0 items-center justify-between gap-2 border-b border-[var(--xm-divider)] px-2 pt-[calc(var(--xm-safe-top,0px)+0.5rem)] pb-1.5 md:hidden"
 			>
 				<button
 					type="button"
@@ -2037,6 +2037,27 @@
 
 				{#if editorTab === 'preview'}
 					{@render previewPanel()}
+					{#if !isCommentMode && autoSaveEnabled && autoSaveStatus === 'error'}
+						<div
+							role="status"
+							aria-live="polite"
+							class="flex shrink-0 items-center justify-between gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs md:hidden"
+						>
+							<div class="flex min-w-0 items-center gap-1.5">
+								<AlertCircle class="h-3.5 w-3.5 shrink-0 text-rose-600 dark:text-rose-400" aria-hidden="true" />
+								<span class="truncate font-medium text-rose-700 dark:text-rose-300" title={autoSaveError ?? ''}>
+									{i18n.t('editor.autoSaveFailed')}
+								</span>
+							</div>
+							<button
+								type="button"
+								class="shrink-0 rounded-md border border-rose-500/35 bg-rose-500/10 px-2 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-500/20 dark:text-rose-300 cursor-pointer"
+								onclick={() => void autoSave.retry()}
+							>
+								{i18n.t('editor.autoSaveRetry')}
+							</button>
+						</div>
+					{/if}
 				{:else}
 					<div
 						id="memo-editor-write-panel"
@@ -2075,7 +2096,14 @@
 								<div
 									class="mt-1.5 flex shrink-0 items-center justify-between gap-2 px-0.5 text-[11px] xm-text-muted tabular-nums"
 								>
-									<span class="truncate">{i18n.t('editor.hint')}</span>
+									{#if !isCommentMode}
+										<div class="flex min-w-0 flex-1 items-center overflow-x-clip overflow-y-visible md:hidden">
+											{@render autoSaveControls(true)}
+										</div>
+										<span class="hidden truncate md:inline">{i18n.t('editor.hint')}</span>
+									{:else}
+										<span class="truncate">{i18n.t('editor.hint')}</span>
+									{/if}
 									<span class="shrink-0">
 										{#if lineCount > 1}
 											{i18n.t('editor.lines', { count: lineCount })} ·
@@ -2239,11 +2267,11 @@
 			<div
 				class="shrink-0 border-t border-[var(--xm-divider)] bg-[var(--xm-bg-base)] md:hidden {keyboardState.open
 					? 'pb-1'
-					: 'pb-[max(0.5rem,env(safe-area-inset-bottom))]'}"
+					: 'pb-[calc(var(--xm-safe-bottom,0px)+0.5rem)]'}"
 			>
 				{#if !isCommentMode}
 					<div
-						class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--xm-divider)] px-3 py-1.5"
+						class="flex min-w-0 flex-nowrap items-center justify-between gap-2 border-b border-[var(--xm-divider)] px-3 py-1.5"
 					>
 						<div
 							class="xm-segment-track h-11 min-w-0 inline-flex items-center gap-0.5 rounded-xl p-[3px]"
@@ -2308,10 +2336,6 @@
 											: i18n.t('editor.timestampAuto')}
 								</span>
 							</button>
-						</div>
-
-						<div class="w-full">
-							{@render autoSaveControls(true)}
 						</div>
 					</div>
 				{/if}

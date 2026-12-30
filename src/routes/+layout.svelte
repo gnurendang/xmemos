@@ -26,7 +26,7 @@
 	import { invoke, isTauri } from '@tauri-apps/api/core';
 	import { listen } from '@tauri-apps/api/event';
 	import { getCurrentWindow } from '@tauri-apps/api/window';
-	import { goto, onNavigate, preloadCode } from '$app/navigation';
+	import { afterNavigate, goto, onNavigate, preloadCode } from '$app/navigation';
 	import { page } from '$app/state';
 	import { App, Button, Dialog, DialogButton, Toast } from 'konsta/svelte';
 
@@ -38,6 +38,7 @@
 	import { systemApi } from '#lib/api/system.ts';
 	import { authState } from '#lib/state/auth.svelte.ts';
 	import { backStack } from '#lib/state/back-stack.svelte.ts';
+	import { navHistory } from '#lib/state/nav-history.svelte.ts';
 	import { memosState } from '#lib/state/memos.svelte.ts';
 	import { tabCacheState } from '#lib/state/tab-cache.svelte.ts';
 	import { confirmDeleteState } from '#lib/state/confirm-delete.svelte.ts';
@@ -121,12 +122,26 @@
 	// (Never wraps {@render children()} in a transformed div, which collapses Konsta <Page> height to 0px!)
 	let slideCleanTimer: ReturnType<typeof setTimeout> | null = null;
 
+	afterNavigate((nav) => {
+		if (!nav.to?.url) return;
+		const toKey = nav.to.url.pathname + nav.to.url.search;
+		navHistory.track(toKey, nav.type, nav.type === 'popstate' ? nav.delta : null);
+	});
+
 	onNavigate((navigation) => {
 		if (typeof window === 'undefined') return;
 		if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
 		const fromPath = navigation.from?.url.pathname ?? '';
 		const toPath = navigation.to?.url.pathname ?? '';
-		const dir: NavSlideDirection = resolveNavigationDirection(fromPath, toPath);
+		const trackedDir = navHistory.consumeDirection();
+		const isPopstateBack =
+			navigation.type === 'popstate' &&
+			typeof navigation.delta === 'number' &&
+			navigation.delta < 0;
+		const dir: NavSlideDirection =
+			isPopstateBack || trackedDir === 'backward'
+				? 'backward'
+				: resolveNavigationDirection(fromPath, toPath);
 
 		return () => {
 			if (dir === 'none' || typeof document === 'undefined') return;
@@ -485,7 +500,7 @@
 		if ((event.altKey && key === 'ArrowLeft') || (event.metaKey && key === '[')) {
 			event.preventDefault();
 			clearGoChord();
-			window.history.back();
+			void navHistory.goBack('/');
 			return;
 		}
 		if ((event.altKey && key === 'ArrowRight') || (event.metaKey && key === ']')) {
@@ -685,7 +700,7 @@
 	<Toast
 		position="center"
 		opened={toastState.opened}
-		class="!bottom-[calc(env(safe-area-inset-bottom,0px)+5.5rem)] md:!bottom-5 md:!left-auto md:!right-5 md:!translate-x-0 !w-fit !max-w-[min(calc(100vw-2rem),24rem)] z-[95] !border-0 !bg-transparent !shadow-none !p-0"
+		class="!bottom-[calc(var(--xm-safe-bottom,0px)+5.5rem)] md:!bottom-5 md:!left-auto md:!right-5 md:!translate-x-0 !w-fit !max-w-[min(calc(100vw-2rem),24rem)] z-[95] !border-0 !bg-transparent !shadow-none !p-0"
 	>
 		{#snippet button()}
 			<Button

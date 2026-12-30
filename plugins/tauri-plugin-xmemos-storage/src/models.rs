@@ -231,6 +231,10 @@ pub struct CurrentLocationResponse {
     pub provider: Option<String>,
     pub error_code: Option<String>,
     pub error_message: Option<String>,
+    #[serde(default)]
+    pub stale: Option<bool>,
+    #[serde(default)]
+    pub age_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
