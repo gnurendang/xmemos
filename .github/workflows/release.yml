@@ -53,7 +53,7 @@ on:
         type: boolean
         default: true
       build_linux_flatpak:
-        description: 'Build GNU/Linux Flatpak offline bundle (x86_64 & aarch64, GNOME 51)'
+        description: 'Build GNU/Linux Debian (.deb) & Flatpak offline bundle (x86_64 & aarch64, GNOME 51)'
         required: true
         type: boolean
         default: true
@@ -346,6 +346,7 @@ jobs:
           | :--- | :--- | :--- |
           | **Android** (API 24–36) | \`Xmemos-v${APP_VERSION}-android-*-release.apk\` | Deterministic v2/v3 signed APK, GMS-free, Android-adaptive build |
           | **GNU/Linux (AppImage)** | \`Xmemos-v${APP_VERSION}-linux-{x86_64,aarch64}.AppImage\` | Built on Ubuntu 22.04 (\`glibc 2.35\`), stripped & lean (\`bundleMediaFramework: false\`); run \`chmod +x\` & execute offline |
+          | **GNU/Linux (Debian/Ubuntu/Devuan)** | \`Xmemos-v${APP_VERSION}-linux-{x86_64,aarch64}.deb\` | Native \`.deb\` built on Ubuntu 24.04 (\`sudo apt install ./Xmemos-v${APP_VERSION}-linux-<arch>.deb\`); official upstream \`extra-data\` package for FlatPark |
           | **GNU/Linux (Flatpak)** | \`Xmemos-v${APP_VERSION}-linux-{x86_64,aarch64}.flatpak\` | Sandboxed GNOME 51 offline bundle (\`flatpak install --user ...\`), Portal file dialogs |
           | **Windows 10/11 (Installer)** | \`Xmemos-v${APP_VERSION}-windows-x64-setup.exe\` | 100% offline lean NSIS LZMA installer (~5–6 MB, \`webviewInstallMode: skip\`, zero network calls; uses OS-preinstalled Windows 10/11 WebView2 Runtime) |
           | **Windows 10/11 (Portable)** | \`Xmemos-v${APP_VERSION}-windows-x64-portable.zip\` | Extract & run \`Xmemos.exe\`; self-contained \`./data/\` storage via \`portable.flag\` |
@@ -428,3 +429,18 @@ jobs:
           elif [ "${{ inputs.release_channel }}" = "prerelease" ]; then
             retry_gh gh release edit "${TAG}" --draft=false --prerelease=true
           fi
+
+  # Optional: Uncomment ONLY AFTER org.xmemos.app is merged and live on https://flatpark.org/apps/org.xmemos.app/
+  # publish-flatpark:
+  #   name: Notify FlatPark (Instant Update)
+  #   needs: [preflight, publish-release]
+  #   if: inputs.publish_release && inputs.build_linux_flatpak && inputs.release_channel == 'stable'
+  #   runs-on: ubuntu-latest
+  #   continue-on-error: true
+  #   permissions:
+  #     contents: read
+  #   steps:
+  #     - uses: flatpark/publish-action@v1
+  #       with:
+  #         app-id: org.xmemos.app
+  #         tag: v${{ needs.preflight.outputs.app_version }}

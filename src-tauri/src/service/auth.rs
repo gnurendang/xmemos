@@ -129,19 +129,31 @@ pub fn get_user_lock_config(state: &AppState, user_id: i64) -> AppResult<UserLoc
                 let req_switch: i64 = r.get(2)?;
                 Ok(UserLockConfig {
                     user_id,
-                    has_pin: pin_hash.as_deref().is_some_and(|p| !p.is_empty()),
+                    has_pin: pin_hash.as_deref().is_some_and(|p| !p.trim().is_empty()),
                     biometric_enabled: bio != 0,
                     require_unlock_on_switch: req_switch != 0,
                 })
             },
         )
         .optional()?;
-    Ok(row.unwrap_or(UserLockConfig {
+    if let Some(mut cfg) = row {
+        // Auto-heal orphaned biometric_enabled = 1 without a PIN while preserving require_unlock_on_switch.
+        if !cfg.has_pin && cfg.biometric_enabled {
+            let now = chrono::Utc::now().timestamp();
+            let _ = local.execute(
+                "UPDATE user_lock SET biometric_enabled = 0, updated_ts = ?2 WHERE user_id = ?1",
+                params![user_id, now],
+            );
+            cfg.biometric_enabled = false;
+        }
+        return Ok(cfg);
+    }
+    Ok(UserLockConfig {
         user_id,
         has_pin: false,
         biometric_enabled: false,
         require_unlock_on_switch: false,
-    }))
+    })
 }
 
 pub fn set_user_lock_config(
@@ -182,7 +194,7 @@ pub fn set_user_lock_config(
         biometric_enabled
     };
 
-    if next_biometric && next_pin_hash.as_deref().is_none_or(str::is_empty) {
+    if next_biometric && next_pin_hash.as_deref().is_none_or(|p| p.trim().is_empty()) {
         return Err(AppError::Validation(
             "Set a 6-digit PIN before enabling biometric unlock".to_string(),
         ));
@@ -208,7 +220,7 @@ pub fn set_user_lock_config(
 
     Ok(UserLockConfig {
         user_id,
-        has_pin: next_pin_hash.as_deref().is_some_and(|p| !p.is_empty()),
+        has_pin: next_pin_hash.as_deref().is_some_and(|p| !p.trim().is_empty()),
         biometric_enabled: next_biometric,
         require_unlock_on_switch,
     })
@@ -279,6 +291,39 @@ mod tests {
         let persisted = get_user_lock_config(&state, 1).expect("read persisted lock config");
         assert!(!persisted.has_pin);
         assert!(!persisted.biometric_enabled);
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn orphaned_biometric_without_pin_auto_heals_preserving_switch_flag() {
+        let (state, base) = temp_app_state();
+        {
+            let local = state.lock_local_db().expect("lock local db");
+            local
+                .execute(
+                    "INSERT INTO user_lock (user_id, pin_hash, biometric_enabled, require_unlock_on_switch, updated_ts)
+                     VALUES (1, NULL, 1, 1, 0)",
+                    [],
+                )
+                .expect("insert orphaned biometric row");
+        }
+
+        let healed = get_user_lock_config(&state, 1).expect("auto-heal orphaned row");
+        assert!(!healed.has_pin);
+        assert!(!healed.biometric_enabled);
+        assert!(healed.require_unlock_on_switch);
+
+        let bio_in_db: i64 = {
+            let local = state.lock_local_db().expect("lock local db");
+            local
+                .query_row(
+                    "SELECT biometric_enabled FROM user_lock WHERE user_id = 1",
+                    [],
+                    |r| r.get(0),
+                )
+                .expect("read healed db flag")
+        };
+        assert_eq!(bio_in_db, 0);
         let _ = std::fs::remove_dir_all(base);
     }
 }

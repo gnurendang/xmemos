@@ -18,6 +18,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { authApi } from '#lib/api/auth.ts';
+import { shouldAutoHealBiometric, shouldTriggerAppLock } from '#lib/state/auth-lock.ts';
 import { themeState } from '#lib/state/theme.svelte.ts';
 import type { User, UserLockConfig } from '#lib/types/user.ts';
 import { supportsAndroidBiometric } from '#lib/utils/platform.ts';
@@ -69,10 +70,6 @@ class AuthState {
 		this.currentUser?.role === 'HOST' || this.currentUser?.role === 'ADMIN'
 	);
 
-	/**
-	 * Synchronously hydrates last verified session summary from localStorage on frame 0
-	 * so the UI shell and timeline render immediately while Tauri IPC revalidates in parallel.
-	 */
 	hydrateFromCache(): void {
 		if (typeof window === 'undefined' || this.initialized) return;
 		try {
@@ -132,23 +129,41 @@ class AuthState {
 	async refresh(): Promise<void> {
 		try {
 			const status = await authApi.getStatus();
+			const isAndroid = supportsAndroidBiometric();
 			this.hasHost = status.hasHost;
 			this.disallowUserRegistration = status.disallowUserRegistration;
 			this.currentUser = status.currentUser;
 			this.lockConfig = status.lockConfig;
 			this.localUsers = status.localUsers;
 			this.requirePasswordAfterSignOut = status.requirePasswordAfterSignOut;
-			const canBiometric =
-				supportsAndroidBiometric() && Boolean(status.lockConfig?.biometricEnabled);
-			if (canBiometric) {
+			if (isAndroid && Boolean(status.lockConfig?.biometricEnabled)) {
 				await this.checkBiometricStatus();
 			} else {
 				this.biometricAvailable = false;
 				this.biometricUnavailableReason = null;
 			}
+			let effectiveConfig = status.lockConfig;
+			if (
+				status.currentUser &&
+				shouldAutoHealBiometric(status.lockConfig, this.biometricAvailable, isAndroid)
+			) {
+				effectiveConfig = status.lockConfig ? { ...status.lockConfig, biometricEnabled: false } : null;
+				this.lockConfig = effectiveConfig;
+				authApi
+					.setLockConfig({
+						pin: null,
+						clearPin: false,
+						biometricEnabled: false,
+						requireUnlockOnSwitch: Boolean(status.lockConfig?.requireUnlockOnSwitch)
+					})
+					.catch(() => {});
+			}
 			if (!this.initialLockChecked) {
 				this.initialLockChecked = true;
-				if (status.currentUser && (status.lockConfig?.hasPin || canBiometric)) {
+				if (
+					Boolean(status.currentUser) &&
+					shouldTriggerAppLock(effectiveConfig, this.biometricAvailable, isAndroid)
+				) {
 					this.isLocked = true;
 				}
 			}
@@ -214,11 +229,11 @@ class AuthState {
 	}
 
 	lock(): void {
-		const canBiometric = supportsAndroidBiometric() && Boolean(this.lockConfig?.biometricEnabled);
-		if (canBiometric) {
+		const isAndroid = supportsAndroidBiometric();
+		if (isAndroid && Boolean(this.lockConfig?.biometricEnabled)) {
 			void this.checkBiometricStatus();
 		}
-		if (this.lockConfig?.hasPin || canBiometric) {
+		if (shouldTriggerAppLock(this.lockConfig, this.biometricAvailable, isAndroid)) {
 			this.isLocked = true;
 		}
 	}

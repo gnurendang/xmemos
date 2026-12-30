@@ -22,13 +22,17 @@
 <script lang="ts">
 	import 'leaflet/dist/leaflet.css';
 	import { onDestroy, onMount, untrack } from 'svelte';
-	import { LocateFixed, Minus, Plus } from 'lucide-svelte';
+	import { Crosshair, Loader2, LocateFixed, Minus, Plus } from 'lucide-svelte';
 	import type * as LeafletNS from 'leaflet';
 
 	import { i18n } from '#lib/i18n/index.svelte.ts';
 	import { themeState } from '#lib/state/theme.svelte.ts';
 	import type { MemoLocation, MemoView } from '#lib/types/memo.ts';
-	import { attachMapPinchZoomGuard, createOfflineOsmTileLayer, loadLeaflet } from '#lib/utils/osm-tiles.ts';
+	import {
+		attachMapPinchZoomGuard,
+		createOfflineOsmTileLayer,
+		loadLeaflet
+	} from '#lib/utils/osm-tiles.ts';
 	import { createOfflineVectorTileLayer } from '#lib/utils/offline-vector-layer.ts';
 
 	export interface MapCluster {
@@ -46,6 +50,10 @@
 		focusMemoUid?: string | null;
 		pickerMode?: boolean;
 		compact?: boolean;
+		controlsPosition?: 'top-right' | 'bottom-right';
+		offlineOnly?: boolean;
+		locatingGps?: boolean;
+		onLocateMe?: () => void;
 		onSelectCluster?: (cluster: MapCluster) => void;
 		onDropPin?: (lat: number, lng: number) => void;
 	}
@@ -57,6 +65,10 @@
 		focusMemoUid = null,
 		pickerMode = false,
 		compact = false,
+		controlsPosition = 'bottom-right',
+		offlineOnly = false,
+		locatingGps = false,
+		onLocateMe,
 		onSelectCluster,
 		onDropPin
 	}: Props = $props();
@@ -67,13 +79,20 @@
 	let markerLayer: LeafletNS.LayerGroup | null = null;
 	let droppedLayer: LeafletNS.LayerGroup | null = null;
 	let offlineVectorLayer: LeafletNS.GridLayer | null = null;
+	let tileLayer: LeafletNS.TileLayer | null = null;
+	let currentTileOfflineOnly: boolean | null = null;
 	let zoomLevel = $state(2);
 	let hasFittedInitial = false;
 	let resizeObserver: ResizeObserver | null = null;
+	let resizeRafId = 0;
 	let detachPinchGuard: (() => void) | null = null;
 	let destroyed = false;
 	const invalidateTimers: ReturnType<typeof setTimeout>[] = [];
 	let markerZoomTimer: ReturnType<typeof setTimeout> | null = null;
+
+	const controlsPositionClass = $derived(
+		controlsPosition === 'top-right' ? 'top-3 right-3' : 'bottom-9 right-3'
+	);
 
 	function computeClusters(
 		leaflet: typeof LeafletNS,
@@ -97,7 +116,8 @@
 		const CLUSTER_RADIUS_PX = 38;
 
 		for (const item of located) {
-			const loc = item.memo.payload.location!;
+			const loc = item.memo.payload.location;
+			if (!loc) continue;
 			const pt = mapInst.latLngToContainerPoint(leaflet.latLng(loc.latitude, loc.longitude));
 			let target = clusters.find((c) => Math.hypot(c.px - pt.x, c.py - pt.y) <= CLUSTER_RADIUS_PX);
 			if (!target) {
@@ -113,9 +133,9 @@
 			const count = c.memos.length;
 			const lat = c.latSum / count;
 			const lng = c.lngSum / count;
-			const first = c.memos[0]!;
+			const first = c.memos[0];
 			const label =
-				first.memo.payload.location?.placeholder?.trim() ||
+				first?.memo.payload.location?.placeholder?.trim() ||
 				`${lat.toFixed(4)}, ${lng.toFixed(4)}`;
 			const ids = c.memos.map((m) => m.memo.id).join('-');
 			return {
@@ -138,8 +158,8 @@
 		for (const cluster of clusters) {
 			const isSelected = selectedClusterId === cluster.id;
 			const isMulti = cluster.memos.length > 1;
-			const first = cluster.memos[0]!;
-			const initial = (first.creator?.nickname || first.creator?.username || 'M')
+			const first = cluster.memos[0];
+			const initial = (first?.creator?.nickname || first?.creator?.username || 'M')
 				.slice(0, 1)
 				.toUpperCase();
 
@@ -193,8 +213,8 @@
 		}
 		if (points.length === 0) {
 			map.setView([20, 10], 2, { animate: true });
-		} else if (points.length === 1) {
-			map.setView(points[0]!, pickerMode ? 12 : 10, { animate: true });
+		} else if (points.length === 1 && points[0]) {
+			map.setView(points[0], pickerMode ? 12 : 10, { animate: true });
 		} else {
 			const bounds = L.latLngBounds(points);
 			map.fitBounds(bounds, { padding: [48, 48], maxZoom: 13, animate: true });
@@ -231,22 +251,25 @@
 				wheelPxPerZoomLevel: 90,
 				zoomControl: false,
 				attributionControl: true,
-				worldCopyJump: true
+				worldCopyJump: true,
+				tapTolerance: 15,
+				bounceAtZoomLimits: false
 			});
 
 			mapInst.attributionControl?.setPrefix(false);
 
-			// Layer 1 (zIndex 1): 100% offline 60fps Canvas vector world map (continents, islands, cities)
 			offlineVectorLayer = createOfflineVectorTileLayer(leaflet, () => themeState.isDark);
 			offlineVectorLayer.addTo(mapInst);
 
-			// Layer 2 (zIndex 2): Cached/online OpenStreetMap street tiles (transparent fallback when offline)
-			const tileLayer = createOfflineOsmTileLayer(
+			const initialOfflineOnly = offlineOnly;
+			tileLayer = createOfflineOsmTileLayer(
 				leaflet,
 				() => themeState.isDark,
-				'&copy; OpenStreetMap contributors'
+				'&copy; OpenStreetMap contributors',
+				{ offlineOnly: initialOfflineOnly }
 			);
 			tileLayer.addTo(mapInst);
+			currentTileOfflineOnly = initialOfflineOnly;
 
 			markerLayer = leaflet.layerGroup().addTo(mapInst);
 			droppedLayer = leaflet.layerGroup().addTo(mapInst);
@@ -270,7 +293,6 @@
 				);
 			});
 
-			// Ensure Android WebView recalculates container bounds after .xm-page-enter & flex layout settle
 			const safeInvalidate = () => {
 				if (!destroyed && map === mapInst) {
 					mapInst.invalidateSize({ animate: false });
@@ -284,7 +306,11 @@
 
 			if (typeof ResizeObserver !== 'undefined') {
 				resizeObserver = new ResizeObserver(() => {
-					safeInvalidate();
+					if (resizeRafId !== 0) return;
+					resizeRafId = requestAnimationFrame(() => {
+						resizeRafId = 0;
+						safeInvalidate();
+					});
 				});
 				resizeObserver.observe(mapEl);
 			}
@@ -293,6 +319,10 @@
 
 	onDestroy(() => {
 		destroyed = true;
+		if (resizeRafId !== 0) {
+			cancelAnimationFrame(resizeRafId);
+			resizeRafId = 0;
+		}
 		if (markerZoomTimer) {
 			clearTimeout(markerZoomTimer);
 			markerZoomTimer = null;
@@ -307,9 +337,34 @@
 		resizeObserver = null;
 		map?.remove();
 		map = null;
+		L = null;
 		markerLayer = null;
 		droppedLayer = null;
 		offlineVectorLayer = null;
+		tileLayer = null;
+		currentTileOfflineOnly = null;
+	});
+
+	$effect(() => {
+		const nextOfflineOnly = offlineOnly;
+		const leaflet = L;
+		const mapInst = map;
+		if (!leaflet || !mapInst || currentTileOfflineOnly === nextOfflineOnly) return;
+		untrack(() => {
+			if (tileLayer) {
+				mapInst.removeLayer(tileLayer);
+				tileLayer = null;
+			}
+			const nextLayer = createOfflineOsmTileLayer(
+				leaflet,
+				() => themeState.isDark,
+				'&copy; OpenStreetMap contributors',
+				{ offlineOnly: nextOfflineOnly }
+			);
+			nextLayer.addTo(mapInst);
+			tileLayer = nextLayer;
+			currentTileOfflineOnly = nextOfflineOnly;
+		});
 	});
 
 	$effect(() => {
@@ -368,7 +423,7 @@
 </script>
 
 <div
-	class="relative isolate z-0 h-full w-full overflow-hidden rounded-2xl border border-[var(--xm-divider)] bg-[#e8eef5] dark:bg-[#181a1f]"
+	class="relative isolate z-0 h-full w-full overflow-hidden rounded-2xl border border-[var(--xm-border)] bg-[#e8eef5] dark:bg-[#181a1f]"
 >
 	<div
 		bind:this={mapEl}
@@ -376,38 +431,65 @@
 		aria-label={i18n.t('map.canvasLabel')}
 	></div>
 
-	<!-- Official Memos Floating Bottom-Left Zoom & Fit Controls -->
-	<div
-		class="absolute bottom-3 left-3 z-[400] flex flex-col overflow-hidden rounded-xl border border-[var(--xm-divider)] bg-white/90 shadow-lg backdrop-blur-md dark:bg-[#1c1c1e]/90"
-	>
-		<button
-			type="button"
-			aria-label={i18n.t('map.zoomIn')}
-			title={i18n.t('map.zoomIn')}
-			class="flex {compact ? 'h-8 w-8' : 'h-9 w-9'} items-center justify-center xm-text-primary transition-colors hover:bg-[var(--xm-surface-subtle)]"
-			onclick={zoomIn}
+	<div class="absolute {controlsPositionClass} z-[400] flex flex-col gap-2">
+		{#if onLocateMe}
+			<button
+				type="button"
+				disabled={locatingGps}
+				aria-busy={locatingGps}
+				aria-label={i18n.t('map.locateMe')}
+				title={i18n.t('map.locateMe')}
+				class="flex {compact
+					? 'h-11 w-11 md:h-8 md:w-8'
+					: 'h-11 w-11 md:h-9 md:w-9'} cursor-pointer items-center justify-center rounded-xl border border-[var(--xm-border)] bg-white/95 xm-text-primary shadow-md backdrop-blur-md transition-colors hover:bg-[var(--xm-surface-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--xm-accent)] disabled:cursor-wait disabled:opacity-70 dark:bg-[#1c1c1e]/95"
+				onclick={onLocateMe}
+			>
+				{#if locatingGps}
+					<Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
+				{:else}
+					<Crosshair class="h-4 w-4" aria-hidden="true" />
+				{/if}
+			</button>
+		{/if}
+
+		<div
+			class="flex flex-col overflow-hidden rounded-xl border border-[var(--xm-border)] bg-white/95 shadow-md backdrop-blur-md dark:bg-[#1c1c1e]/95"
 		>
-			<Plus class="h-4 w-4" aria-hidden="true" />
-		</button>
-		<div class="h-px bg-[var(--xm-divider)]" aria-hidden="true"></div>
-		<button
-			type="button"
-			aria-label={i18n.t('map.zoomOut')}
-			title={i18n.t('map.zoomOut')}
-			class="flex {compact ? 'h-8 w-8' : 'h-9 w-9'} items-center justify-center xm-text-primary transition-colors hover:bg-[var(--xm-surface-subtle)]"
-			onclick={zoomOut}
-		>
-			<Minus class="h-4 w-4" aria-hidden="true" />
-		</button>
-		<div class="h-px bg-[var(--xm-divider)]" aria-hidden="true"></div>
-		<button
-			type="button"
-			aria-label={i18n.t('map.showAll')}
-			title={i18n.t('map.showAll')}
-			class="flex {compact ? 'h-8 w-8' : 'h-9 w-9'} items-center justify-center xm-text-primary transition-colors hover:bg-[var(--xm-surface-subtle)]"
-			onclick={fitAllResults}
-		>
-			<LocateFixed class="h-4 w-4" aria-hidden="true" />
-		</button>
+			<button
+				type="button"
+				aria-label={i18n.t('map.zoomIn')}
+				title={i18n.t('map.zoomIn')}
+				class="flex {compact
+					? 'h-11 w-11 md:h-8 md:w-8'
+					: 'h-11 w-11 md:h-9 md:w-9'} cursor-pointer items-center justify-center xm-text-primary transition-colors hover:bg-[var(--xm-surface-subtle)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--xm-accent)]"
+				onclick={zoomIn}
+			>
+				<Plus class="h-4 w-4" aria-hidden="true" />
+			</button>
+			<div class="h-px bg-[var(--xm-border)]" aria-hidden="true"></div>
+			<button
+				type="button"
+				aria-label={i18n.t('map.zoomOut')}
+				title={i18n.t('map.zoomOut')}
+				class="flex {compact
+					? 'h-11 w-11 md:h-8 md:w-8'
+					: 'h-11 w-11 md:h-9 md:w-9'} cursor-pointer items-center justify-center xm-text-primary transition-colors hover:bg-[var(--xm-surface-subtle)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--xm-accent)]"
+				onclick={zoomOut}
+			>
+				<Minus class="h-4 w-4" aria-hidden="true" />
+			</button>
+			<div class="h-px bg-[var(--xm-border)]" aria-hidden="true"></div>
+			<button
+				type="button"
+				aria-label={i18n.t('map.showAll')}
+				title={i18n.t('map.showAll')}
+				class="flex {compact
+					? 'h-11 w-11 md:h-8 md:w-8'
+					: 'h-11 w-11 md:h-9 md:w-9'} cursor-pointer items-center justify-center xm-text-primary transition-colors hover:bg-[var(--xm-surface-subtle)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--xm-accent)]"
+				onclick={fitAllResults}
+			>
+				<LocateFixed class="h-4 w-4" aria-hidden="true" />
+			</button>
+		</div>
 	</div>
 </div>

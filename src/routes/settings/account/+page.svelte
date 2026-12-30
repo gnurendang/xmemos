@@ -52,6 +52,7 @@
 	let requireUnlockOnSwitch = $state(authState.lockConfig?.requireUnlockOnSwitch ?? false);
 	let requirePasswordAfterSignOut = $state(authState.requirePasswordAfterSignOut);
 	let saving = $state(false);
+	let savingLockToggle = $state(false);
 	let togglingSignOutLock = $state(false);
 
 	const canManageLocalLock = $derived(authState.isAdminOrHost);
@@ -70,11 +71,17 @@
 
 	$effect(() => {
 		requirePasswordAfterSignOut = authState.requirePasswordAfterSignOut;
+	});
+
+	$effect(() => {
 		if (authState.currentUser) {
 			nickname = authState.currentUser.nickname;
 			email = authState.currentUser.email;
 			description = authState.currentUser.description;
 		}
+	});
+
+	$effect(() => {
 		if (authState.lockConfig) {
 			biometricEnabled = authState.lockConfig.biometricEnabled;
 			requireUnlockOnSwitch = authState.lockConfig.requireUnlockOnSwitch;
@@ -143,6 +150,103 @@
 			toastState.show(err instanceof Error ? err.message : String(err), 'error');
 		} finally {
 			saving = false;
+		}
+	}
+
+	async function toggleBiometric(): Promise<void> {
+		if (!authState.isAuthenticated || !canManageLocalLock || saving || savingLockToggle) return;
+		const prev = biometricEnabled;
+		const next = !prev;
+
+		if (!next) {
+			// Always allow disabling biometric immediately, even if unavailable or without PIN.
+			biometricEnabled = false;
+			savingLockToggle = true;
+			try {
+				await authApi.setLockConfig({
+					pin: null,
+					clearPin: false,
+					biometricEnabled: false,
+					requireUnlockOnSwitch
+				});
+				await authState.refresh();
+				toastState.show(i18n.t('account.lockUpdated'), 'success');
+			} catch (err) {
+				biometricEnabled = prev;
+				toastState.show(err instanceof Error ? err.message : String(err), 'error');
+			} finally {
+				savingLockToggle = false;
+			}
+			return;
+		}
+
+		if (!authState.lockConfig?.hasPin) {
+			biometricEnabled = false;
+			toastState.show(i18n.t('account.biometricRequiresPin'), 'error');
+			return;
+		}
+
+		savingLockToggle = true;
+		try {
+			const bio = await authApi.checkBiometricAvailable();
+			biometricAvailable = Boolean(bio.available);
+			biometricUnavailableReason = bio.available ? null : (bio.reason ?? null);
+			biometricChecked = true;
+			if (!bio.available) {
+				biometricEnabled = false;
+				toastState.show(bio.reason || i18n.t('pin.biometricUnavailable'), 'error');
+				return;
+			}
+			const res = await authApi.authenticateBiometric({
+				title: i18n.t('account.biometric'),
+				subtitle: authState.currentUser?.username ? '@' + authState.currentUser.username : '',
+				negativeButtonText: i18n.t('common.cancel')
+			});
+			if (!res.authenticated) {
+				biometricEnabled = false;
+				toastState.show(res.message || i18n.t('account.biometricVerifyFailed'), 'error');
+				return;
+			}
+			biometricEnabled = true;
+			await authApi.setLockConfig({
+				pin: null,
+				clearPin: false,
+				biometricEnabled: true,
+				requireUnlockOnSwitch
+			});
+			await authState.refresh();
+			toastState.show(i18n.t('account.lockUpdated'), 'success');
+		} catch (err) {
+			biometricEnabled = prev;
+			toastState.show(
+				err instanceof Error ? err.message : i18n.t('account.biometricVerifyFailed'),
+				'error'
+			);
+		} finally {
+			savingLockToggle = false;
+		}
+	}
+
+	async function toggleRequireUnlockOnSwitch(): Promise<void> {
+		if (!authState.isAuthenticated || !canManageLocalLock || saving || savingLockToggle) return;
+		const prev = requireUnlockOnSwitch;
+		const next = !prev;
+		requireUnlockOnSwitch = next;
+		savingLockToggle = true;
+		try {
+			await authApi.setLockConfig({
+				pin: null,
+				clearPin: false,
+				biometricEnabled: supportsAndroidBiometric() ? biometricEnabled : false,
+				requireUnlockOnSwitch: next
+			});
+			await authState.refresh();
+			toastState.show(i18n.t('account.lockUpdated'), 'success');
+		} catch (err) {
+			requireUnlockOnSwitch = prev;
+			toastState.show(err instanceof Error ? err.message : String(err), 'error');
+		} finally {
+			savingLockToggle = false;
 		}
 	}
 
@@ -360,7 +464,7 @@
 					<h2 id="lock-settings-heading" class="text-sm font-bold xm-text-primary">
 						{i18n.t('account.lockTitle')}
 					</h2>
-					{#if authState.lockConfig?.hasPin || (supportsAndroidBiometric() && authState.lockConfig?.biometricEnabled)}
+					{#if authState.lockConfig?.hasPin}
 						<div class="flex items-center gap-2">
 							{#if authState.lockConfig?.hasPin}
 								<span
@@ -451,8 +555,9 @@
 							{#snippet after()}
 								<Toggle
 									checked={biometricEnabled}
-									disabled={!biometricAvailable && !biometricEnabled}
-									onchange={() => (biometricEnabled = !biometricEnabled)}
+									disabled={savingLockToggle ||
+										((!biometricAvailable || !authState.lockConfig?.hasPin) && !biometricEnabled)}
+									onchange={toggleBiometric}
 								/>
 							{/snippet}
 						</ListItem>
@@ -461,7 +566,8 @@
 						{#snippet after()}
 							<Toggle
 								checked={requireUnlockOnSwitch}
-								onchange={() => (requireUnlockOnSwitch = !requireUnlockOnSwitch)}
+								disabled={savingLockToggle}
+								onchange={toggleRequireUnlockOnSwitch}
 							/>
 						{/snippet}
 					</ListItem>

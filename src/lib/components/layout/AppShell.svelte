@@ -20,7 +20,7 @@
 -->
 
 <script lang="ts">
-	import type { Snippet } from 'svelte';
+	import { onMount, type Component, type Snippet } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import {
@@ -57,11 +57,43 @@
 	import { filterState } from '#lib/state/filters.svelte.ts';
 	import { memosState } from '#lib/state/memos.svelte.ts';
 	import { shortcutsState } from '#lib/state/shortcuts.svelte.ts';
-	import ActivityHeatmap from '#lib/components/calendar/ActivityHeatmap.svelte';
-	import TagTree from '#lib/components/tag/TagTree.svelte';
-	import AccountSwitcherSheet from '#lib/components/auth/AccountSwitcherSheet.svelte';
-	import MemoEditor from '#lib/components/memo/MemoEditor.svelte';
-	import DesktopWindowControls from '#lib/components/layout/DesktopWindowControls.svelte';
+	type AnyComponent = Component<any>;
+	let memoEditorPromise: Promise<{ default: AnyComponent }> | null = null;
+	let accountSwitcherPromise: Promise<{ default: AnyComponent }> | null = null;
+	let desktopWindowControlsPromise: Promise<{ default: AnyComponent }> | null = null;
+	let activityHeatmapPromise: Promise<{ default: AnyComponent }> | null = null;
+	let tagTreePromise: Promise<{ default: AnyComponent }> | null = null;
+
+	function loadMemoEditor(): Promise<{ default: AnyComponent }> {
+		memoEditorPromise ??= import('#lib/components/memo/MemoEditor.svelte') as Promise<{
+			default: AnyComponent;
+		}>;
+		return memoEditorPromise;
+	}
+	function loadAccountSwitcher(): Promise<{ default: AnyComponent }> {
+		accountSwitcherPromise ??= import('#lib/components/auth/AccountSwitcherSheet.svelte') as Promise<{
+			default: AnyComponent;
+		}>;
+		return accountSwitcherPromise;
+	}
+	function loadDesktopWindowControls(): Promise<{ default: AnyComponent }> {
+		desktopWindowControlsPromise ??= import(
+			'#lib/components/layout/DesktopWindowControls.svelte'
+		) as Promise<{ default: AnyComponent }>;
+		return desktopWindowControlsPromise;
+	}
+	function loadActivityHeatmap(): Promise<{ default: AnyComponent }> {
+		activityHeatmapPromise ??= import('#lib/components/calendar/ActivityHeatmap.svelte') as Promise<{
+			default: AnyComponent;
+		}>;
+		return activityHeatmapPromise;
+	}
+	function loadTagTree(): Promise<{ default: AnyComponent }> {
+		tagTreePromise ??= import('#lib/components/tag/TagTree.svelte') as Promise<{
+			default: AnyComponent;
+		}>;
+		return tagTreePromise;
+	}
 	import AppIcon from '#lib/components/ui/AppIcon.svelte';
 	import { keyboardState } from '#lib/utils/keyboard.svelte.ts';
 	import { handleTitlebarMouseDown, isDesktopTauri } from '#lib/utils/platform.ts';
@@ -101,7 +133,29 @@
 	let drawerOpened = $state(false);
 	let switcherOpened = $state(false);
 	let quickComposeOpened = $state(false);
+	let isDesktopViewport = $state(
+		typeof window !== 'undefined' ? window.innerWidth >= 768 : false
+	);
 	const desktopWindow = isDesktopTauri();
+
+	onMount(() => {
+		const mql = window.matchMedia('(min-width: 768px)');
+		isDesktopViewport = mql.matches;
+		const onChange = (e: MediaQueryListEvent): void => {
+			isDesktopViewport = e.matches;
+		};
+		mql.addEventListener('change', onChange);
+		let prewarmTimer: ReturnType<typeof setTimeout> | null = null;
+		if (!onCompose) {
+			prewarmTimer = setTimeout(() => {
+				void loadMemoEditor();
+			}, 1500);
+		}
+		return () => {
+			mql.removeEventListener('change', onChange);
+			if (prewarmTimer) clearTimeout(prewarmTimer);
+		};
+	});
 
 	let currentPath = $derived(page.url.pathname);
 
@@ -223,7 +277,9 @@
 			onmousedown={handleTitlebarMouseDown}
 			class="xm-desktop-strip xm-drag-region sticky top-0 z-40 flex h-[34px] shrink-0 items-center justify-between px-3 lg:hidden"
 		>
-			<DesktopWindowControls compact />
+			{#await loadDesktopWindowControls() then { default: DesktopWindowControls }}
+				<DesktopWindowControls compact />
+			{/await}
 			<span
 				data-tauri-drag-region
 				class="pointer-events-none truncate text-[12px] font-semibold tracking-[-0.01em] xm-text-secondary"
@@ -307,7 +363,9 @@
 				class="xm-drag-region flex h-[52px] shrink-0 items-center gap-2.5 border-b border-[var(--xm-divider)] px-3.5"
 			>
 				{#if desktopWindow}
-					<DesktopWindowControls />
+					{#await loadDesktopWindowControls() then { default: DesktopWindowControls }}
+						<DesktopWindowControls />
+					{/await}
 					<span class="mx-0.5 h-3.5 w-px shrink-0 bg-[var(--xm-divider)]" aria-hidden="true"></span>
 				{/if}
 				<AppIcon class="h-7 w-7 shrink-0" decorative dragRegion />
@@ -394,12 +452,14 @@
 				>
 					{#if desktopLeftTags}
 						{@render desktopLeftTags()}
-					{:else}
-						<TagTree
-							tags={memosState.tags}
-							selectedTag={filterState.selectedTag}
-							onSelectTag={handleTagSelect}
-						/>
+					{:else if isDesktopViewport}
+						{#await loadTagTree() then { default: TagTree }}
+							<TagTree
+								tags={memosState.tags}
+								selectedTag={filterState.selectedTag}
+								onSelectTag={handleTagSelect}
+							/>
+						{/await}
 					{/if}
 				</div>
 			{/if}
@@ -417,7 +477,9 @@
 			<!-- Leading Toolbar Cluster: Collapsed Traffic Lights + Sidebar Toggle + Contextual Back + Window Title -->
 			<div class="flex min-w-0 items-center gap-2">
 				{#if desktopWindow && !desktopLayoutState.sidebarOpen}
-					<DesktopWindowControls />
+					{#await loadDesktopWindowControls() then { default: DesktopWindowControls }}
+						<DesktopWindowControls />
+					{/await}
 					<span class="mx-0.5 h-3.5 w-px shrink-0 bg-[var(--xm-divider)]" aria-hidden="true"></span>
 				{/if}
 				<button
@@ -545,12 +607,14 @@
 					</Button>
 				{/if}
 
-				{#if rightRailVisible}
-					<TagTree
-						tags={memosState.tags}
-						selectedTag={filterState.selectedTag}
-						onSelectTag={handleTagSelect}
-					/>
+				{#if rightRailVisible && isDesktopViewport}
+					{#await loadTagTree() then { default: TagTree }}
+						<TagTree
+							tags={memosState.tags}
+							selectedTag={filterState.selectedTag}
+							onSelectTag={handleTagSelect}
+						/>
+					{/await}
 				{/if}
 			</aside>
 
@@ -568,24 +632,28 @@
 			</main>
 
 			<!-- Desktop (>= 1024px): Collapsible macOS 2026 Trailing Inspector Rail (Pinned Calendar + Independent Scroll Tags) -->
-			{#if rightRailVisible && desktopLayoutState.inspectorOpen}
+			{#if rightRailVisible && desktopLayoutState.inspectorOpen && isDesktopViewport}
 				<aside
 					class="xm-macos-inspector xm-panel-reveal hidden lg:flex lg:h-full lg:w-[288px] lg:shrink-0 lg:flex-col lg:gap-3.5 lg:overflow-hidden lg:p-4 xl:w-[304px]"
 					aria-label={i18n.t('nav.activityInsights')}
 				>
 					<div class="shrink-0">
-						<ActivityHeatmap
-							days={memosState.heatmap}
-							selectedDate={filterState.selectedDate}
-							onSelectDate={handleDateSelect}
-						/>
+						{#await loadActivityHeatmap() then { default: ActivityHeatmap }}
+							<ActivityHeatmap
+								days={memosState.heatmap}
+								selectedDate={filterState.selectedDate}
+								onSelectDate={handleDateSelect}
+							/>
+						{/await}
 					</div>
 					<div class="xm-sidebar-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
-						<TagTree
-							tags={memosState.tags}
-							selectedTag={filterState.selectedTag}
-							onSelectTag={handleTagSelect}
-						/>
+						{#await loadTagTree() then { default: TagTree }}
+							<TagTree
+								tags={memosState.tags}
+								selectedTag={filterState.selectedTag}
+								onSelectTag={handleTagSelect}
+							/>
+						{/await}
 					</div>
 				</aside>
 			{/if}
@@ -649,32 +717,44 @@
 					</button>
 				{/each}
 			</nav>
-			<ActivityHeatmap
-				days={memosState.heatmap}
-				selectedDate={filterState.selectedDate}
-				weeks={12}
-				onSelectDate={(d) => {
-					drawerOpened = false;
-					handleDateSelect(d);
-				}}
-			/>
-			<TagTree
-				tags={memosState.tags}
-				selectedTag={filterState.selectedTag}
-				onSelectTag={(t) => {
-					drawerOpened = false;
-					handleTagSelect(t);
-				}}
-			/>
+			{#if drawerOpened}
+				{#await loadActivityHeatmap() then { default: ActivityHeatmap }}
+					<ActivityHeatmap
+						days={memosState.heatmap}
+						selectedDate={filterState.selectedDate}
+						weeks={12}
+						onSelectDate={(d: string | null) => {
+							drawerOpened = false;
+							handleDateSelect(d);
+						}}
+					/>
+				{/await}
+				{#await loadTagTree() then { default: TagTree }}
+					<TagTree
+						tags={memosState.tags}
+						selectedTag={filterState.selectedTag}
+						onSelectTag={(t: string | null) => {
+							drawerOpened = false;
+							handleTagSelect(t);
+						}}
+					/>
+				{/await}
+			{/if}
 		</div>
 	</Page>
 </Panel>
 
-<AccountSwitcherSheet opened={switcherOpened} onClose={() => (switcherOpened = false)} />
+{#if switcherOpened}
+	{#await loadAccountSwitcher() then { default: AccountSwitcherSheet }}
+		<AccountSwitcherSheet opened={switcherOpened} onClose={() => (switcherOpened = false)} />
+	{/await}
+{/if}
 
 {#if !onCompose && quickComposeOpened}
-	<MemoEditor
-		opened={quickComposeOpened}
-		onClose={() => (quickComposeOpened = false)}
-	/>
+	{#await loadMemoEditor() then { default: MemoEditor }}
+		<MemoEditor
+			opened={quickComposeOpened}
+			onClose={() => (quickComposeOpened = false)}
+		/>
+	{/await}
 {/if}

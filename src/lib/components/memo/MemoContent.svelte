@@ -22,7 +22,12 @@
 <script lang="ts">
 	import { i18n } from '#lib/i18n/index.svelte.ts';
 	import { toastState } from '#lib/state/toast.svelte.ts';
-	import { highlightHtmlMatches, onKatexReady, renderMemoMarkdown } from '#lib/utils/markdown.ts';
+	import {
+		highlightHtmlMatches,
+		onKatexReady,
+		onPrismReady,
+		renderMemoMarkdown
+	} from '#lib/utils/markdown.ts';
 
 	interface Props {
 		content: string;
@@ -41,6 +46,7 @@
 	}: Props = $props();
 
 	let katexTick = $state(0);
+	let prismTick = $state(0);
 	const togglingIndices = new Set<number>();
 
 	function triggerTaskToggle(idx: number): void {
@@ -61,8 +67,16 @@
 		});
 	});
 
+	$effect(() => {
+		if (!content.includes('```')) return;
+		return onPrismReady(() => {
+			prismTick += 1;
+		});
+	});
+
 	let renderedHtml = $derived.by(() => {
 		void katexTick;
+		void prismTick;
 		const base = renderMemoMarkdown(content);
 		return highlightTerms.length > 0 ? highlightHtmlMatches(base, highlightTerms) : base;
 	});
@@ -114,7 +128,7 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
-	class="memo-prose text-[15px] {!canToggleTask ? 'xm-prose-readonly' : ''}"
+	class="memo-prose {!canToggleTask ? 'xm-prose-readonly' : ''}"
 	onclick={handleClick}
 	onkeydown={handleKeydown}
 >

@@ -29,7 +29,13 @@ import {
 	parseLocalDateTimeInput,
 	toLocalDateKey
 } from './date';
-import { SAFE_ALLOWED_URI_REGEXP, highlightHtmlMatches, renderMemoMarkdown, stripMarkdownToPlainText } from './markdown.ts';
+import {
+	SAFE_ALLOWED_URI_REGEXP,
+	highlightHtmlMatches,
+	preserveRenderWhitespace,
+	renderMemoMarkdown,
+	stripMarkdownToPlainText
+} from './markdown.ts';
 
 describe('Xmemos frontend utilities', () => {
 	it('builds hierarchical nested tag trees accurately', () => {
@@ -203,3 +209,125 @@ describe('highlightHtmlMatches (Official Memos search highlighting)', () => {
 		);
 	});
 });
+
+describe('1:1 Write/Preview whitespace & blank-line parity', () => {
+	it('preserves multiple consecutive spaces and tabs in rendered text', () => {
+		const html = renderMemoMarkdown('alpha   beta\tgamma');
+		expect(html).toContain('alpha   beta\tgamma');
+	});
+
+	it('converts 1-3 leading spaces on prose lines to NBSP without mutating block constructs', () => {
+		const input = [
+			' line1',
+			'  line2',
+			'   line3',
+			'  # Heading',
+			'  > Quote',
+			'  - item',
+			'  * item2',
+			'  + item3',
+			'  1. ordered',
+			'  | col |',
+			'  ---',
+			'  ***',
+			'  ___'
+		].join('\n');
+		const out = preserveRenderWhitespace(input);
+		expect(out.split('\n')).toEqual([
+			'\u00A0line1',
+			'\u00A0\u00A0line2',
+			'\u00A0\u00A0\u00A0line3',
+			'  # Heading',
+			'  > Quote',
+			'  - item',
+			'  * item2',
+			'  + item3',
+			'  1. ordered',
+			'  | col |',
+			'  ---',
+			'  ***',
+			'  ___'
+		]);
+		const html = renderMemoMarkdown('  indented line');
+		expect(html).toContain('\u00A0\u00A0indented line');
+	});
+
+	it('leaves 4+ leading spaces as standard CommonMark indented code blocks', () => {
+		const md = '    const x = 1;';
+		expect(preserveRenderWhitespace(md)).toBe(md);
+		const html = renderMemoMarkdown(md);
+		expect(html).toContain('<pre');
+		expect(html).toContain('const x = 1;');
+	});
+
+	it('leaves fenced code blocks (backtick and tilde) and multi-line $$ math blocks untouched', () => {
+		const md = [
+			'```text',
+			'  keep ascii spaces',
+			'```',
+			'~~~text',
+			'   keep tilde spaces',
+			'~~~',
+			'$$',
+			'  x = 1',
+			'   y = 2',
+			'$$',
+			'  after math'
+		].join('\n');
+		expect(preserveRenderWhitespace(md)).toBe(
+			[
+				'```text',
+				'  keep ascii spaces',
+				'```',
+				'~~~text',
+				'   keep tilde spaces',
+				'~~~',
+				'$$',
+				'  x = 1',
+				'   y = 2',
+				'$$',
+				'\u00A0\u00A0after math'
+			].join('\n')
+		);
+	});
+
+	it('does not leave math block mode open for single-line $$...$$', () => {
+		const md = '$$E = mc^2$$\n  prose after inline-block math';
+		expect(preserveRenderWhitespace(md)).toBe('$$E = mc^2$$\n\u00A0\u00A0prose after inline-block math');
+	});
+
+	it('renders 2 newlines as standard paragraph, 3 as 1 spacer, 5 as 3 spacers, and single newline as <br>', () => {
+		const twoNewlines = renderMemoMarkdown('a\n\nb');
+		expect(twoNewlines.match(/xm-blank-line/g) ?? []).toHaveLength(0);
+
+		const threeNewlines = renderMemoMarkdown('a\n\n\nb');
+		expect(threeNewlines.match(/xm-blank-line/g) ?? []).toHaveLength(1);
+
+		const fiveNewlines = renderMemoMarkdown('a\n\n\n\n\nb');
+		expect(fiveNewlines.match(/xm-blank-line/g) ?? []).toHaveLength(3);
+
+		const singleNewline = renderMemoMarkdown('line1\nline2');
+		expect(singleNewline).toContain('<br>');
+	});
+
+	it('strips phantom newlines adjacent to nested lists inside renderer.listitem', () => {
+		const ulHtml = renderMemoMarkdown('- Parent\n  - Child\n- Sibling');
+		expect(ulHtml.trim()).not.toMatch(/\n<[uo]l\b/);
+		expect(ulHtml.trim()).not.toMatch(/<\/[uo]l>\n/);
+
+		const olHtml = renderMemoMarkdown('1. First\n   1. Subfirst\n2. Second');
+		expect(olHtml.trim()).not.toMatch(/\n<[uo]l\b/);
+		expect(olHtml.trim()).not.toMatch(/<\/[uo]l>\n/);
+	});
+
+	it('keeps #tag buttons and highlightHtmlMatches working with preserved whitespace', () => {
+		const html = renderMemoMarkdown('  hello   #notes/test');
+		expect(html).toContain('\u00A0\u00A0hello   ');
+		expect(html).toContain('data-tag="notes/test"');
+
+		const highlighted = highlightHtmlMatches(html, ['hello']);
+		expect(highlighted).toContain('<mark class="xm-search-mark">hello</mark>');
+		expect(highlighted).toContain('data-tag="notes/test"');
+	});
+});
+

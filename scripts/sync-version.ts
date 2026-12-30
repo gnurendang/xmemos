@@ -28,7 +28,7 @@ interface TauriConf {
 	version: string;
 }
 
-const CHANGELOG_DETAILS_URL = 'https://github.com/xmemos/xmemos/blob/main/CHANGELOG.md';
+const RELEASE_DETAILS_BASE_URL = 'https://github.com/gnurendang/xmemos/releases/tag';
 const rootDir = process.cwd();
 const mode = process.argv.includes('--sync') ? 'sync' : 'check';
 
@@ -98,7 +98,7 @@ function buildExpectedMetainfoReleasesBlock(appVersion: string, releaseDate: str
 		'  <releases>',
 		'    <!-- Auto-synced from package.json and CHANGELOG.md via `pnpm version:sync` -->',
 		`    <release version="${appVersion}" date="${releaseDate}">`,
-		`      <url type="details">${CHANGELOG_DETAILS_URL}</url>`,
+		`      <url type="details">${RELEASE_DETAILS_BASE_URL}/v${appVersion}</url>`,
 		'    </release>',
 		'  </releases>'
 	].join('\n');

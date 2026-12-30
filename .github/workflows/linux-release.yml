@@ -17,7 +17,7 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-name: Reusable — GNU/Linux AppImage & Flatpak Release
+name: Reusable — GNU/Linux AppImage, .deb & Flatpak Release
 
 on:
   workflow_call:
@@ -35,7 +35,7 @@ on:
         required: true
         type: boolean
       build_flatpak:
-        description: 'Build sandboxed Flatpak offline bundle (GNOME 51)'
+        description: 'Build Debian (.deb) & sandboxed Flatpak offline bundle (GNOME 51)'
         required: true
         type: boolean
 
@@ -133,7 +133,7 @@ jobs:
           if-no-files-found: error
 
   build-flatpak:
-    name: Flatpak Offline Bundle (${{ matrix.arch }}, GNOME 51)
+    name: Debian .deb & Flatpak (${{ matrix.arch }}, GNOME 51)
     if: inputs.build_flatpak
     strategy:
       fail-fast: false
@@ -199,7 +199,7 @@ jobs:
           pnpm build
           pnpm tauri build --bundles deb
 
-      - name: Build sandboxed Flatpak & export single-file offline .flatpak bundle
+      - name: Stage Debian (.deb) & export single-file offline .flatpak bundle
         run: |
           mkdir -p dist-release
           DEB_FILE="$(find src-tauri/target/release/bundle/deb -maxdepth 1 -type f -name '*.deb' | head -n 1)"
@@ -207,6 +207,16 @@ jobs:
             echo "ERROR: No .deb staging package produced." >&2
             exit 1
           fi
+          DEB_DEST="dist-release/Xmemos-v${APP_VERSION}-linux-${{ matrix.arch }}.deb"
+          cp "${DEB_FILE}" "${DEB_DEST}"
+          touch -d "@${SOURCE_DATE_EPOCH}" "${DEB_DEST}"
+          DEB_CONTENTS="$(dpkg-deb --contents "${DEB_DEST}")"
+          if ! grep -qE '(\./)?usr/bin/xmemos$' <<< "${DEB_CONTENTS}"; then
+            echo "ERROR: Expected /usr/bin/xmemos missing inside ${DEB_DEST}." >&2
+            exit 1
+          fi
+          ls -lh "${DEB_DEST}"
+
           cp "${DEB_FILE}" packaging/flatpak/xmemos.deb
           cp src-tauri/icons/icon.png packaging/flatpak/org.xmemos.app.png
           cp src-tauri/icons/icon.svg packaging/flatpak/org.xmemos.app.svg
@@ -230,9 +240,16 @@ jobs:
           touch -d "@${SOURCE_DATE_EPOCH}" "${BUNDLE_PATH}"
           ls -lh "${BUNDLE_PATH}"
 
+      - name: Upload GNU/Linux Debian (.deb) artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: xmemos-linux-deb-${{ matrix.arch }}
+          path: dist-release/*.deb
+          if-no-files-found: error
+
       - name: Upload GNU/Linux Flatpak artifact
         uses: actions/upload-artifact@v7
         with:
           name: xmemos-linux-flatpak-${{ matrix.arch }}
-          path: dist-release/*
+          path: dist-release/*.flatpak
           if-no-files-found: error

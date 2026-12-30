@@ -25,6 +25,7 @@
 
 	import { authApi } from '#lib/api/auth.ts';
 	import { i18n } from '#lib/i18n/index.svelte.ts';
+	import { canUseBiometricUnlock } from '#lib/state/auth-lock.ts';
 	import { authState } from '#lib/state/auth.svelte.ts';
 	import { toastState } from '#lib/state/toast.svelte.ts';
 	import { scrollFieldIntoSafeView } from '#lib/utils/keyboard.svelte.ts';
@@ -40,10 +41,11 @@
 
 	const hasPin = $derived(Boolean(authState.lockConfig?.hasPin));
 	const canTryBiometric = $derived(
-		supportsAndroidBiometric() &&
-			Boolean(authState.lockConfig?.biometricEnabled) &&
-			authState.biometricAvailable &&
-			!biometricDisabledRuntime
+		canUseBiometricUnlock(
+			authState.lockConfig,
+			authState.biometricAvailable,
+			supportsAndroidBiometric()
+		) && !biometricDisabledRuntime
 	);
 
 	// Auto-fallback to account password for legacy biometric-only lock configs.
@@ -131,7 +133,7 @@
 	}
 
 	async function unlockWithBiometric(): Promise<void> {
-		if (!supportsAndroidBiometric()) return;
+		if (!canTryBiometric) return;
 		errorMsg = '';
 		try {
 			const res = await authApi.authenticateBiometric({

@@ -184,6 +184,10 @@ export const en = {
 	'editor.discardTitle': 'Discard unsaved changes?',
 	'editor.discardConfirm': 'Discard',
 	'editor.keepEditing': 'Keep Editing',
+	'editor.maximize': 'Maximize editor',
+	'editor.restoreSize': 'Restore editor size',
+	'editor.resizeHandle': 'Resize editor window',
+	'editor.lines': '{count} lines',
 
 	// Explore
 	'explore.title': 'Explore',
@@ -264,8 +268,20 @@ export const en = {
 	'map.zoomIn': 'Zoom in',
 	'map.zoomOut': 'Zoom out',
 	'map.showAll': 'Show all results',
+	'editor.attachmentPickFailed': 'Could not open file picker',
 	'map.useGps': 'My GPS',
 	'map.gpsUnavailable': 'Location access unavailable; tap the map or enter coordinates manually',
+	'map.searchPlaceholder': 'Search place or address...',
+	'map.searching': 'Searching...',
+	'map.noSearchResults': 'No places found',
+	'map.dataSaver': 'Offline vector',
+	'map.dataSaverActive': 'Offline vector mode active (0 B tiles)',
+	'map.locateMe': 'My location',
+	'map.done': 'Done',
+	'map.invalidCoords': 'Latitude must be -90 to 90 and longitude -180 to 180',
+	'map.latitudeLabel': 'Latitude',
+	'map.longitudeLabel': 'Longitude',
+	'map.placeNameLabel': 'Place name',
 
 	// Tags
 	'tags.title': 'Tags',
@@ -292,7 +308,7 @@ export const en = {
 	'resources.orphanSubtitleFound': '{count} unlinked {label} • {size}',
 	'resources.orphanSubtitleEmpty': 'Scan for unlinked attachments and unused files',
 	'resources.scanning': 'Scanning...',
-	'resources.storageClean': 'Storage is already clean — no orphan files found',
+	'resources.storageClean': 'Storage is already clean - no orphan files found',
 	'resources.cleanDialogTitle': 'Clean Orphan Files?',
 	'resources.cleanDialogMsg': 'Remove attachments no longer linked to any memo and unreferenced files from local storage?',
 	'resources.unlinkedAttachments': 'Unlinked Attachments',
@@ -429,7 +445,7 @@ export const en = {
 	'account.saveProfile': 'Save Profile',
 	'account.profileUpdated': 'Account profile updated',
 	'account.lockTitle': 'Local App Lock (Device-Only)',
-	'account.lockDesc': 'Stored strictly in xmemos_local.db — never exported into memos_prod.db.',
+	'account.lockDesc': 'Stored strictly in xmemos_local.db - never exported into memos_prod.db.',
 	'account.pinLabel': '6-Digit PIN',
 	'account.pinPlaceholder': 'Set new 6-digit PIN',
 	'account.confirmPin': 'Confirm 6-Digit PIN',
@@ -523,7 +539,7 @@ export const en = {
 	'backup.loadMore': 'Load more history',
 	'backup.confirmRestoreTitle': 'Confirm Atomic Restore',
 	'backup.restored': 'Restored {memos} memos & {files} media files',
-	'backup.exportCancelled': 'Backup export cancelled — no duplicate file was saved.',
+	'backup.exportCancelled': 'Backup export cancelled - no duplicate file was saved.',
 
 	// About & Error
 	'about.title': 'About',

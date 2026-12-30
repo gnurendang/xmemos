@@ -22,6 +22,33 @@ import { OFFLINE_CITIES, OFFLINE_LANDMASSES } from '#lib/utils/offline-world-dat
 
 const TILE_SIZE = 256;
 
+type BBox = readonly [minLon: number, maxLon: number, minLat: number, maxLat: number];
+
+interface IndexedLandmass {
+	ring: readonly (readonly [number, number])[];
+	bbox: BBox;
+}
+
+const INDEXED_LANDMASSES: readonly IndexedLandmass[] = OFFLINE_LANDMASSES.flatMap((land) => {
+	const ring = land.ring;
+	if (ring.length < 3) return [];
+	let minLon = Infinity;
+	let maxLon = -Infinity;
+	let minLat = Infinity;
+	let maxLat = -Infinity;
+	for (let i = 0; i < ring.length; i++) {
+		const pt = ring[i];
+		if (!pt) continue;
+		const [lon, lat] = pt;
+		if (lon < minLon) minLon = lon;
+		if (lon > maxLon) maxLon = lon;
+		if (lat < minLat) minLat = lat;
+		if (lat > maxLat) maxLat = lat;
+	}
+	if (!Number.isFinite(minLon)) return [];
+	return [{ ring, bbox: [minLon, maxLon, minLat, maxLat] as const }];
+});
+
 function lonToWorldX(lon: number, z: number): number {
 	return ((lon + 180) / 360) * TILE_SIZE * Math.pow(2, z);
 }
@@ -74,25 +101,50 @@ export function createOfflineVectorTileLayer(
 			ctx.fillStyle = isDark ? '#111a26' : '#d6e6f5';
 			ctx.fillRect(0, 0, TILE_SIZE, TILE_SIZE);
 
-			// 2. Wrap offset so panning across the antimeridian renders seamlessly
+			// 2. Wrap offset & tile geographic bounds for fast bbox culling
 			const numTiles = Math.pow(2, z);
 			const wrappedTileX = ((coords.x % numTiles) + numTiles) % numTiles;
 			const wrapDeltaPx = (wrappedTileX - coords.x) * TILE_SIZE;
 
-			// 3. Draw landmass polygons (supporting world wrap copies -1, 0, +1)
+			const minLon = (wrappedTileX / numTiles) * 360 - 180;
+			const maxLon = ((wrappedTileX + 1) / numTiles) * 360 - 180;
+			const yToLat = (wy: number) => {
+				const n = Math.PI - (2 * Math.PI * wy) / worldSpan;
+				return (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+			};
+			const maxLat = yToLat(tileOriginY);
+			const minLat = yToLat(tileOriginY + TILE_SIZE);
+
+			// 3. Draw only landmass polygons whose bbox intersects this tile (world wrap -360/0/+360)
 			ctx.fillStyle = isDark ? '#202b38' : '#eef2ea';
 			ctx.strokeStyle = isDark ? '#3a4d63' : '#9fb4a5';
 			ctx.lineWidth = z <= 4 ? 1 : 1.25;
 			ctx.lineJoin = 'round';
 
-			for (const worldShift of [-worldSpan, 0, worldSpan]) {
-				const originX = tileOriginX + wrapDeltaPx - worldShift;
-				for (const land of OFFLINE_LANDMASSES) {
+			const worldCopies: readonly { worldShift: number; shiftDeg: number }[] = [
+				{ worldShift: -worldSpan, shiftDeg: -360 },
+				{ worldShift: 0, shiftDeg: 0 },
+				{ worldShift: worldSpan, shiftDeg: 360 }
+			];
+
+			for (const copy of worldCopies) {
+				const originX = tileOriginX + wrapDeltaPx - copy.worldShift;
+				for (const land of INDEXED_LANDMASSES) {
+					const [bMinLon, bMaxLon, bMinLat, bMaxLat] = land.bbox;
+					if (
+						bMaxLon + copy.shiftDeg < minLon ||
+						bMinLon + copy.shiftDeg > maxLon ||
+						bMaxLat < minLat ||
+						bMinLat > maxLat
+					) {
+						continue;
+					}
 					const ring = land.ring;
-					if (ring.length < 3) continue;
 					ctx.beginPath();
 					for (let i = 0; i < ring.length; i++) {
-						const [lon, lat] = ring[i]!;
+						const pt = ring[i];
+						if (!pt) continue;
+						const [lon, lat] = pt;
 						const x = lonToWorldX(lon, z) - originX;
 						const y = latToWorldY(lat, z) - tileOriginY;
 						if (i === 0) ctx.moveTo(x, y);
@@ -109,11 +161,9 @@ export function createOfflineVectorTileLayer(
 			ctx.strokeStyle = isDark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(71, 85, 105, 0.14)';
 			ctx.lineWidth = 0.75;
 
-			const minLon = (wrappedTileX / numTiles) * 360 - 180;
-			const maxLon = ((wrappedTileX + 1) / numTiles) * 360 - 180;
 			const startLon = Math.floor(minLon / step) * step;
 			for (let lon = startLon; lon <= maxLon + step; lon += step) {
-				const x = lonToWorldX(lon, z) - (wrappedTileX * TILE_SIZE);
+				const x = lonToWorldX(lon, z) - wrappedTileX * TILE_SIZE;
 				if (x >= -1 && x <= TILE_SIZE + 1) {
 					ctx.beginPath();
 					ctx.moveTo(x, 0);
@@ -122,13 +172,6 @@ export function createOfflineVectorTileLayer(
 				}
 			}
 
-			// Approximate tile latitude bounds for graticule horizontals
-			const yToLat = (wy: number) => {
-				const n = Math.PI - (2 * Math.PI * wy) / worldSpan;
-				return (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
-			};
-			const maxLat = yToLat(tileOriginY);
-			const minLat = yToLat(tileOriginY + TILE_SIZE);
 			const startLat = Math.floor(minLat / step) * step;
 			for (let lat = startLat; lat <= maxLat + step; lat += step) {
 				if (lat < -85 || lat > 85) continue;
@@ -150,7 +193,7 @@ export function createOfflineVectorTileLayer(
 
 			for (const city of OFFLINE_CITIES) {
 				if (z < city.minZoom) continue;
-				const x = lonToWorldX(city.lng, z) - (wrappedTileX * TILE_SIZE);
+				const x = lonToWorldX(city.lng, z) - wrappedTileX * TILE_SIZE;
 				const y = latToWorldY(city.lat, z) - tileOriginY;
 				if (x < -40 || x > TILE_SIZE + 40 || y < -16 || y > TILE_SIZE + 16) continue;
 
@@ -170,12 +213,15 @@ export function createOfflineVectorTileLayer(
 		}
 	});
 
-	return new (OfflineVectorLayer as unknown as new (opts: LeafletNS.GridLayerOptions) => LeafletNS.GridLayer)({
+	return new (OfflineVectorLayer as unknown as new (
+		opts: LeafletNS.GridLayerOptions
+	) => LeafletNS.GridLayer)({
 		tileSize: TILE_SIZE,
 		minZoom: 2,
 		maxZoom: 18,
 		zIndex: 1,
-		updateWhenIdle: false,
-		keepBuffer: 2
+		updateWhenIdle: true,
+		updateWhenZooming: false,
+		keepBuffer: 1
 	});
 }

@@ -91,7 +91,7 @@
 	type="button"
 	aria-expanded={opened}
 	aria-haspopup="dialog"
-	class="flex max-w-full items-center gap-1.5 rounded-lg px-1.5 py-1 -mx-1.5 text-left transition-colors cursor-pointer {opened
+	class="flex min-h-[44px] md:min-h-[36px] max-w-full cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1.5 -mx-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--xm-accent)] {opened
 		? 'bg-[var(--xm-surface-subtle)] text-[var(--xm-text-primary)] ring-1 ring-[var(--xm-divider)]'
 		: 'xm-text-muted hover:bg-[var(--xm-surface-subtle)] hover:text-[var(--xm-text-primary)]'}"
 	onclick={handleClick}

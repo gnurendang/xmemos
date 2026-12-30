@@ -3,6 +3,45 @@
 All notable changes to **Xmemos** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.13] - 2026-12-30
+
+### Fixed
+- **1:1 Write vs. Preview Markdown Parity (`src/lib/utils/markdown.ts`, `src/app.css`, `MemoContent.svelte`, `MemoEditor.svelte`):** Added fence-safe and `$$` math-block-safe render-only whitespace preservation (`preserveRenderWhitespace`), `renderer.space` `.xm-blank-line` spacers for multiple blank lines, nested-list-safe `renderer.listitem` newline trimming, scoped `white-space: break-spaces` on leaf prose elements only (keeping structural containers `white-space: normal`), and unified `--xm-prose-size-mobile` (`16px`), `--xm-prose-size-desktop` (`15px`), `--xm-prose-lh` (`1.6`), and `--xm-tab-size` (`4`) tokens without mutating stored `memo.content`.
+- **File Attachment Picker Double-Open Bug (`src/lib/utils/attachment-picker.ts`, `MemoEditor.svelte`, `XmemosStoragePlugin.kt`):** Separated native Tauri picker outcomes and errors from web `<input type="file">` fallback so cancelling or encountering a plugin error in Tauri never opens a second file manager, and added frontend `pickingAttachment` and Kotlin `AtomicBoolean` `isPickingDocument` in-flight guards.
+
+### Added & Improved
+- **Map UI/UX Overhaul & Data-Saving Engine (`MemoLocationPicker.svelte`, `OsmMapCanvas.svelte`, `LocationPreviewPopover.svelte`, `MemoLocationPreview.svelte`, `src/routes/map/+page.svelte`, `osm-tiles.ts`, `offline-vector-layer.ts`, `geocode.ts`, `en.ts`, `id.ts`, `es.ts`):** Extracted a dedicated accessible `MemoLocationPicker` with debounced place search, GPS locate, inline coordinate validation, and `Escape` hierarchy; upgraded mobile map controls to `>= 44×44px` and mobile inputs to `16px`; added a bounded 400-tile Cache API LRU with `AbortController` cancellation, `updateWhenIdle` / `keepBuffer: 1`, offline vector bbox culling, and a persistent Data-Saver (offline vector) toggle on `/map` with 12 new `en`/`id`/`es` i18n keys.
+
+### Changed
+- Bumped version from `1.0.12` to `1.0.13` (`versionCode = 1000013`).
+
+## [1.0.12] - 2026-12-30
+
+### Fixed
+- **Android Biometric Toggle & Orphaned Lock Auto-Heal (`src-tauri/src/service/auth.rs`, `src/lib/state/auth-lock.ts`, `src/lib/state/auth.svelte.ts`, `PinLockOverlay.svelte`, `settings/account/+page.svelte`):** Gated app lock and biometric unlock on `hasPin && biometricAvailable`, auto-healed orphaned `biometric_enabled = 1` rows in `get_user_lock_config()` without clearing `require_unlock_on_switch`, added pure unit-tested lock helpers, and persisted Account Settings lock `<Toggle>` changes immediately on `onchange` with optimistic rollback.
+- **WCAG 2.2 Focus Outlines & Dark-Mode Segmented Controls (`src/app.css`, `MemoEditor.svelte`, `TimelineDisplayPopover.svelte`):** Moved global `:focus-visible` into `@layer base` using `--xm-focus-ring-subtle` (`#64748b`, WCAG 1.4.11 >= 3:1) with Konsta UI focus guards, switched `.xm-editor-textarea` to a borderless padded mobile surface and single hairline focus border on desktop (eliminating the red mobile box and desktop double outline), and introduced `.xm-segment-track` / `.xm-segment-btn-active` dark/light contrast tokens.
+
+### Added & Improved
+- **10,000+ Line Editor Performance (`MemoEditor.svelte`, `src/lib/utils/markdown-editor.ts`, `src/lib/utils/markdown.ts`):** Bounded `activeTagPrefix` to a 128-char backward scan, capped `detectActiveFormats()` (`<=2048` selection / `<=4096` line), added a `4 MB` byte budget to `EditorHistory`, debounced `previewContent` and draft autosave adaptively, coalesced `syncSelection()` via `requestAnimationFrame`, and skipped `renderCache` for documents `>60,000` chars.
+- **Resizable Desktop MemoEditor Window (`src/lib/utils/editor-window.ts`, `MemoEditor.svelte`, `en.ts`, `id.ts`, `es.ts`):** Added larger `md:fixed` desktop window positioning `{x, y, width, height, maximized}` with 8 pointer-captured resize handles, header Maximize/Restore button and double-click toggle (WCAG 2.5.7), keyboard-accessible resize grip (WCAG 2.1.1), `localStorage` persistence (`xmemos.editorWindow.v1`), and full `en`/`id`/`es` i18n parity.
+- **Android Cold-Start Bundle & Native Startup Diet (`AppShell.svelte`, `+page.svelte`, `code-highlight.ts`, `MemoContent.svelte`, `.github/workflows/android-release.yml`, `consumer-rules.pro`, `XmemosStartupOptimizer.kt`):** Lazy-loaded `MemoEditor`, `AccountSwitcherSheet`, `DesktopWindowControls`, `ActivityHeatmap`/`TagTree`, and PrismJS 28 grammars (keeping `highlightGenericComments` sync fallback), configured `xm_splash_bg` XML splash colors, synced narrowed ProGuard rules across CI and `consumer-rules.pro`, and removed duplicate Kotlin `thumbs` LRU scanning in favor of Rust startup maintenance.
+
+### Changed
+- Bumped version from `1.0.11` to `1.0.12` (`versionCode = 1000012`).
+
+## [1.0.11] - 2026-12-30
+
+### Added & Improved
+- **Native `.deb` Release Export & FlatPark Publishing Prep (`.github/workflows/linux-release.yml`, `.github/workflows/release.yml`, `docs/FLATPARK.md`):** Exported `Xmemos-v{ver}-linux-{x86_64,aarch64}.deb` from `build-flatpak` with `pipefail`-safe `dpkg-deb` binary verification, split artifact uploads, automatic `SHA256SUMS.txt` + SLSA attestation + release-notes coverage, a ready-to-enable commented `publish-flatpark` job (`flatpark/publish-action@v1`), and a complete FlatPark publishing guide.
+- **Debian Bundle Metadata Polish (`src-tauri/tauri.conf.json`):** Set `section: "utils"` and wired `org.xmemos.app.{svg,png}` icons for clean native Debian/Ubuntu/Devuan desktop integration.
+
+### Fixed
+- **Upstream Repository URL Alignment (`packaging/flatpak/org.xmemos.app.metainfo.xml`, `scripts/sync-version.ts`):** Updated upstream repository URLs from `xmemos/xmemos` to `gnurendang/xmemos`.
+- **README Badges & Documentation Links (`README.md`):** Updated the version badge to `1.0.11`, added `.deb` to the GNU/Linux badge and Release Packages table, and linked `docs/FLATPARK.md` in the documentation index.
+
+### Changed
+- Bumped version from `1.0.10` to `1.0.11` (`versionCode = 1000011`).
+
 ## [1.0.10] - 2026-12-30
 
 ### Fixed
@@ -20,10 +59,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 
 ### Fixed
 - **TypeScript Strictness (`pnpm check` / `svelte-check`)**: Resolved 8 TypeScript errors under `"noUncheckedIndexedAccess": true` by explicitly narrowing `lines[0]` in `buildMemoShortcutMeta` (`src/lib/api/shortcut.ts`) and expanded unit test coverage in `src/lib/api/shortcut.test.ts`.
-- **CodeQL — `rust/hard-coded-cryptographic-value` (#27–#33)**: Replaced hardcoded test passwords and PINs in `src-tauri/tests/compatibility_tests.rs` and `src-tauri/src/service/auth.rs` with runtime UUID-derived test values (zero new crates, zero alert suppressions).
-- **CodeQL — `js/bad-tag-filter` (#22)**: Replaced regex HTML tag splitting in `highlightHtmlMatches` (`src/lib/utils/markdown.ts`) with DOM `<template>` parsing and `TreeWalker` text-node traversal skipping `svg`, `math`, `script`, `style`, and `mark`.
-- **CodeQL — `js/clear-text-storage-of-sensitive-data` (#21)**: Removed `requirePasswordAfterSignOut` from the `AuthSnapshot` persisted to `localStorage` in `src/lib/state/auth.svelte.ts`.
-- **CodeQL — `js/file-system-race` (#25, #26 + 3 additional sites)**: Eliminated all TOCTOU `existsSync` + `readFileSync`/`writeFileSync` sequences in `scripts/sync-version.ts` using `ENOENT`-aware reads and atomic temp-file renames.
+- **CodeQL - `rust/hard-coded-cryptographic-value` (#27–#33)**: Replaced hardcoded test passwords and PINs in `src-tauri/tests/compatibility_tests.rs` and `src-tauri/src/service/auth.rs` with runtime UUID-derived test values (zero new crates, zero alert suppressions).
+- **CodeQL - `js/bad-tag-filter` (#22)**: Replaced regex HTML tag splitting in `highlightHtmlMatches` (`src/lib/utils/markdown.ts`) with DOM `<template>` parsing and `TreeWalker` text-node traversal skipping `svg`, `math`, `script`, `style`, and `mark`.
+- **CodeQL - `js/clear-text-storage-of-sensitive-data` (#21)**: Removed `requirePasswordAfterSignOut` from the `AuthSnapshot` persisted to `localStorage` in `src/lib/state/auth.svelte.ts`.
+- **CodeQL - `js/file-system-race` (#25, #26 + 3 additional sites)**: Eliminated all TOCTOU `existsSync` + `readFileSync`/`writeFileSync` sequences in `scripts/sync-version.ts` using `ENOENT`-aware reads and atomic temp-file renames.
 
 ### Security
 - Hardened HTML escaping (`'`) and replaced polynomial-backtracking SQL detection with linear-time checks in `src/lib/utils/code-highlight.ts`.

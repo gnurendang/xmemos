@@ -17,41 +17,74 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import Prism from 'prismjs';
+import type PrismType from 'prismjs';
 
-// Load PrismJS grammars in dependency-safe order (all bundled locally, zero network calls)
-import 'prismjs/components/prism-markup-templating';
-import 'prismjs/components/prism-c';
-import 'prismjs/components/prism-cpp';
-import 'prismjs/components/prism-csharp';
-import 'prismjs/components/prism-java';
-import 'prismjs/components/prism-kotlin';
-import 'prismjs/components/prism-swift';
-import 'prismjs/components/prism-dart';
-import 'prismjs/components/prism-go';
-import 'prismjs/components/prism-rust';
-import 'prismjs/components/prism-typescript';
-import 'prismjs/components/prism-jsx';
-import 'prismjs/components/prism-tsx';
-import 'prismjs/components/prism-scss';
-import 'prismjs/components/prism-python';
-import 'prismjs/components/prism-ruby';
-import 'prismjs/components/prism-php';
-import 'prismjs/components/prism-bash';
-import 'prismjs/components/prism-shell-session';
-import 'prismjs/components/prism-powershell';
-import 'prismjs/components/prism-docker';
-import 'prismjs/components/prism-json';
-import 'prismjs/components/prism-yaml';
-import 'prismjs/components/prism-toml';
-import 'prismjs/components/prism-sql';
-import 'prismjs/components/prism-ini';
-import 'prismjs/components/prism-markdown';
-import 'prismjs/components/prism-diff';
+type PrismModule = typeof PrismType;
 
-// Enhance bash grammar so modern developer CLI tools (pnpm, cargo, docker, kubectl, etc.) highlight cleanly
-if (Prism.languages.bash) {
-	Prism.languages.insertBefore('bash', 'function', {
+let prismInstance: PrismModule | null = null;
+let prismCorePromise: Promise<PrismModule> | null = null;
+let bashEnhanced = false;
+const loadedLanguages = new Set<string>(['markup', 'css', 'clike', 'javascript']);
+const languagePromises = new Map<string, Promise<void>>();
+const prismListeners = new Set<() => void>();
+
+// Lazy loaders for PrismJS grammars (all bundled locally, zero network calls)
+const PRISM_LOADERS: Record<string, () => Promise<unknown>> = {
+	'markup-templating': () => import('prismjs/components/prism-markup-templating'),
+	c: () => import('prismjs/components/prism-c'),
+	cpp: () => import('prismjs/components/prism-cpp'),
+	csharp: () => import('prismjs/components/prism-csharp'),
+	java: () => import('prismjs/components/prism-java'),
+	kotlin: () => import('prismjs/components/prism-kotlin'),
+	swift: () => import('prismjs/components/prism-swift'),
+	dart: () => import('prismjs/components/prism-dart'),
+	go: () => import('prismjs/components/prism-go'),
+	rust: () => import('prismjs/components/prism-rust'),
+	typescript: () => import('prismjs/components/prism-typescript'),
+	jsx: () => import('prismjs/components/prism-jsx'),
+	tsx: () => import('prismjs/components/prism-tsx'),
+	scss: () => import('prismjs/components/prism-scss'),
+	python: () => import('prismjs/components/prism-python'),
+	ruby: () => import('prismjs/components/prism-ruby'),
+	php: () => import('prismjs/components/prism-php'),
+	bash: () => import('prismjs/components/prism-bash'),
+	'shell-session': () => import('prismjs/components/prism-shell-session'),
+	powershell: () => import('prismjs/components/prism-powershell'),
+	docker: () => import('prismjs/components/prism-docker'),
+	json: () => import('prismjs/components/prism-json'),
+	yaml: () => import('prismjs/components/prism-yaml'),
+	toml: () => import('prismjs/components/prism-toml'),
+	sql: () => import('prismjs/components/prism-sql'),
+	ini: () => import('prismjs/components/prism-ini'),
+	markdown: () => import('prismjs/components/prism-markdown'),
+	diff: () => import('prismjs/components/prism-diff')
+};
+
+// Explicit dependency chains beyond core grammars (markup, css, clike, javascript)
+const PRISM_DEPS: Record<string, readonly string[]> = {
+	cpp: ['c'],
+	php: ['markup-templating'],
+	tsx: ['jsx', 'typescript'],
+	'shell-session': ['bash']
+};
+
+export function onPrismReady(listener: () => void): () => void {
+	prismListeners.add(listener);
+	return () => {
+		prismListeners.delete(listener);
+	};
+}
+
+function notifyPrismReady(): void {
+	for (const listener of prismListeners) {
+		listener();
+	}
+}
+
+function enhanceBashGrammar(prism: PrismModule): void {
+	if (bashEnhanced || !prism.languages.bash) return;
+	bashEnhanced = true;
+	prism.languages.insertBefore('bash', 'function', {
 		'cli-tool': {
 			pattern:
 				/(^|[\s;|&])(?:git|pnpm|npm|npx|yarn|bun|cargo|rustc|tauri|docker|kubectl|helm|terraform|gh|curl|wget|ssh|scp|rsync|systemctl|journalctl|apt|apt-get|dnf|pacman|brew|pip|pip3|uv|python|python3|node|deno|go|make|cmake)(?=$|[\s;|&])/,
@@ -59,6 +92,72 @@ if (Prism.languages.bash) {
 			alias: 'function'
 		}
 	});
+}
+
+function ensurePrismCore(): Promise<PrismModule> {
+	if (prismInstance) return Promise.resolve(prismInstance);
+	if (prismCorePromise) return prismCorePromise;
+
+	prismCorePromise = import('prismjs')
+		.then((mod) => {
+			const instance = ((mod as { default?: PrismModule }).default ?? mod) as PrismModule;
+			if (typeof globalThis !== 'undefined') {
+				const g = globalThis as typeof globalThis & { Prism?: PrismModule };
+				if (!g.Prism) {
+					g.Prism = instance;
+				}
+			}
+			prismInstance = instance;
+			return instance;
+		})
+		.catch((err) => {
+			prismCorePromise = null;
+			throw err;
+		});
+
+	return prismCorePromise;
+}
+
+function ensurePrismLanguage(language: string): Promise<void> {
+	if (typeof window === 'undefined' || !language || language === 'text') {
+		return Promise.resolve();
+	}
+	if (prismInstance && prismInstance.languages[language]) {
+		loadedLanguages.add(language);
+		return Promise.resolve();
+	}
+	const existing = languagePromises.get(language);
+	if (existing) return existing;
+
+	const loader = PRISM_LOADERS[language];
+	if (!loader && !loadedLanguages.has(language)) {
+		return Promise.resolve();
+	}
+
+	const promise = (async () => {
+		const prism = await ensurePrismCore();
+		const deps = PRISM_DEPS[language];
+		if (deps) {
+			for (const dep of deps) {
+				await ensurePrismLanguage(dep);
+			}
+		}
+		if (loader && !prism.languages[language]) {
+			await loader();
+		}
+		if (language === 'bash') {
+			enhanceBashGrammar(prism);
+		}
+		if (prism.languages[language]) {
+			loadedLanguages.add(language);
+			notifyPrismReady();
+		}
+	})().catch(() => {
+		languagePromises.delete(language);
+	});
+
+	languagePromises.set(language, promise);
+	return promise;
 }
 
 const LANGUAGE_ALIASES: Record<string, string> = {
@@ -124,15 +223,10 @@ export function normalizeLanguage(rawLang?: string | null): string {
 	return LANGUAGE_ALIASES[cleaned] ?? cleaned;
 }
 
-/**
- * Intelligently infers programming language for unlabeled fenced code blocks.
- * Runs in O(n) with lightweight regex heuristics and zero heavy dependencies.
- */
 export function detectCodeLanguage(code: string): string {
 	const trimmed = code.trim();
 	if (!trimmed) return 'text';
 
-	// 1. Shebang detection
 	const firstLine = trimmed.split('\n', 1)[0] ?? '';
 	if (firstLine.startsWith('#!')) {
 		if (/python/.test(firstLine)) return 'python';
@@ -142,12 +236,10 @@ export function detectCodeLanguage(code: string): string {
 		if (/bash|sh|zsh/.test(firstLine)) return 'bash';
 	}
 
-	// 2. Diff / Patch
 	if (/^(?:diff --git |@@ -\d+,\d+ \+\d+,\d+ @@|--- a\/|\+\+\+ b\/)/m.test(trimmed)) {
 		return 'diff';
 	}
 
-	// 3. JSON
 	if (
 		(trimmed.startsWith('{') && trimmed.endsWith('}')) ||
 		(trimmed.startsWith('[') && trimmed.endsWith(']'))
@@ -156,21 +248,18 @@ export function detectCodeLanguage(code: string): string {
 			JSON.parse(trimmed);
 			return 'json';
 		} catch {
-			// Not strict JSON — continue heuristic checks
+			// Not strict JSON
 		}
 	}
 
-	// 4. HTML / XML / Svelte
 	if (/^<!doctype\s+html/i.test(trimmed) || /^<(?:html|head|body|div|section|main|script|style|svg)\b/i.test(trimmed)) {
 		return 'markup';
 	}
 
-	// 5. Dockerfile
 	if (/^(?:FROM|RUN|CMD|COPY|ADD|WORKDIR|ENV|EXPOSE|ENTRYPOINT)\s+/m.test(trimmed) && /^FROM\s+/m.test(trimmed)) {
 		return 'docker';
 	}
 
-	// 6. SQL
 	if (
 		/\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|CREATE\s+TABLE|ALTER\s+TABLE|PRAGMA\s+\w+)\b/i.test(
 			trimmed
@@ -180,7 +269,6 @@ export function detectCodeLanguage(code: string): string {
 		return 'sql';
 	}
 
-	// 7. Rust
 	if (
 		/\b(?:pub\s+fn|fn\s+\w+\s*\(|let\s+mut\s+|impl\s+|match\s+\w+|println!|use\s+\w+::|Result<|Option<)\b/.test(
 			trimmed
@@ -189,12 +277,10 @@ export function detectCodeLanguage(code: string): string {
 		return 'rust';
 	}
 
-	// 8. Go
 	if (/\b(?:package\s+\w+|func\s+(?:\([^)]+\)\s*)?\w+\(|fmt\.Print|:=)\b/.test(trimmed)) {
 		return 'go';
 	}
 
-	// 9. Python
 	if (
 		/(?:^\s*def\s+\w+\s*\(|^\s*class\s+\w+.*:|^\s*from\s+[\w.]+\s+import\s+|^\s*elif\s+|__name__\s*==\s*['"]__main__['"])/m.test(
 			trimmed
@@ -203,17 +289,14 @@ export function detectCodeLanguage(code: string): string {
 		return 'python';
 	}
 
-	// 10. C / C++
 	if (/^\s*#include\s*[<"]/m.test(trimmed)) {
 		return /\b(?:std::|cout|cin|vector<|namespace\s+|template\s*<|class\s+)\b/.test(trimmed)
 			? 'cpp'
 			: 'c';
 	}
 
-	// 11. PHP
 	if (/^<\?php\b/i.test(trimmed)) return 'php';
 
-	// 12. Java / Kotlin
 	if (/\b(?:public\s+class|private\s+static\s+final|System\.out\.println)\b/.test(trimmed)) {
 		return 'java';
 	}
@@ -221,7 +304,6 @@ export function detectCodeLanguage(code: string): string {
 		return 'kotlin';
 	}
 
-	// 13. TypeScript / JavaScript
 	if (
 		/\b(?:interface\s+\w+|type\s+\w+\s*=|:\s*(?:string|number|boolean|void|Promise<)|\$state<|\$derived)\b/.test(
 			trimmed
@@ -237,12 +319,10 @@ export function detectCodeLanguage(code: string): string {
 		return 'javascript';
 	}
 
-	// 14. CSS / SCSS
 	if (/(?:^|\n)\s*(?:@media|@keyframes|:root|\.[a-z_-][\w-]*\s*\{|#[a-z_-][\w-]*\s*\{)/i.test(trimmed)) {
 		return 'css';
 	}
 
-	// 15. Bash / Shell commands
 	if (
 		/(?:^|\n)\s*(?:\$\s+)?(?:git|pnpm|npm|npx|yarn|bun|cargo|docker|kubectl|sudo|curl|wget|apt|apt-get|brew|cd|ls|mkdir|rm|cp|mv|chmod|chown|export|echo|grep|sed|awk|cat|ssh|systemctl)\s+/m.test(
 			trimmed
@@ -251,12 +331,10 @@ export function detectCodeLanguage(code: string): string {
 		return 'bash';
 	}
 
-	// 16. TOML
 	if (/^\[[\w.-]+\]\s*$/m.test(trimmed) && /^\s*[\w.-]+\s*=\s*(?:"|'|true|false|\d|\[)/m.test(trimmed)) {
 		return 'toml';
 	}
 
-	// 17. YAML
 	if (/^(?:[a-zA-Z_][\w.-]*:\s+.+\n?){2,}$/m.test(trimmed) && !/[{};]/.test(trimmed)) {
 		return 'yaml';
 	}
@@ -264,10 +342,6 @@ export function detectCodeLanguage(code: string): string {
 	return 'text';
 }
 
-/**
- * Highlights comments cleanly even for plain/unknown languages so notes inside code blocks
- * remain visually distinct.
- */
 function highlightGenericComments(code: string): string {
 	const escaped = escapeHtml(code);
 	return escaped.replace(
@@ -285,20 +359,26 @@ export interface HighlightedCodeResult {
 export function highlightCodeBlock(code: string, rawLang?: string | null): HighlightedCodeResult {
 	const explicit = normalizeLanguage(rawLang);
 	const language = explicit || detectCodeLanguage(code);
-	const displayLabel = language === 'markup' && rawLang?.trim() ? rawLang.trim().toLowerCase() : language;
+	const displayLabel =
+		language === 'markup' && rawLang?.trim() ? rawLang.trim().toLowerCase() : language;
 
-	const grammar = language && language !== 'text' ? Prism.languages[language] : null;
-	if (grammar) {
+	const grammar =
+		prismInstance && language && language !== 'text' ? prismInstance.languages[language] : null;
+	if (prismInstance && grammar) {
 		return {
 			language,
 			displayLabel,
-			html: Prism.highlight(code, grammar, language)
+			html: prismInstance.highlight(code, grammar, language)
 		};
 	}
 
+	if (language && language !== 'text') {
+		void ensurePrismLanguage(language);
+	}
+
 	return {
-		language: 'text',
-		displayLabel: explicit || 'text',
+		language: language || 'text',
+		displayLabel: explicit || language || 'text',
 		html: highlightGenericComments(code)
 	};
 }

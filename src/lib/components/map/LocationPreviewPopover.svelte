@@ -197,10 +197,10 @@
 					type="button"
 					title={i18n.t('map.openFullMap')}
 					aria-label={i18n.t('map.openFullMap')}
-					class="flex h-7 w-7 items-center justify-center rounded-lg border border-black/15 bg-black/75 text-white shadow-md backdrop-blur-sm transition hover:bg-black/90 cursor-pointer"
+					class="flex h-11 w-11 min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-lg border border-black/15 bg-black/75 text-white shadow-md backdrop-blur-sm transition hover:bg-black/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white md:h-8 md:w-8 md:min-h-[32px] md:min-w-[32px]"
 					onclick={openFullMap}
 				>
-					<ExternalLink class="h-3.5 w-3.5" aria-hidden="true" />
+					<ExternalLink class="h-4 w-4 md:h-3.5 md:w-3.5" aria-hidden="true" />
 				</button>
 				<div
 					class="flex flex-col overflow-hidden rounded-lg border border-black/15 bg-black/75 text-white shadow-md backdrop-blur-sm"
@@ -209,20 +209,20 @@
 						type="button"
 						title={i18n.t('map.zoomIn')}
 						aria-label={i18n.t('map.zoomIn')}
-						class="flex h-7 w-7 items-center justify-center transition hover:bg-white/15 cursor-pointer"
+						class="flex h-11 w-11 min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center transition hover:bg-white/15 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white md:h-8 md:w-8 md:min-h-[32px] md:min-w-[32px]"
 						onclick={() => map?.zoomIn()}
 					>
-						<Plus class="h-3.5 w-3.5" aria-hidden="true" />
+						<Plus class="h-4 w-4 md:h-3.5 md:w-3.5" aria-hidden="true" />
 					</button>
 					<div class="h-px bg-white/20" aria-hidden="true"></div>
 					<button
 						type="button"
 						title={i18n.t('map.zoomOut')}
 						aria-label={i18n.t('map.zoomOut')}
-						class="flex h-7 w-7 items-center justify-center transition hover:bg-white/15 cursor-pointer"
+						class="flex h-11 w-11 min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center transition hover:bg-white/15 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white md:h-8 md:w-8 md:min-h-[32px] md:min-w-[32px]"
 						onclick={() => map?.zoomOut()}
 					>
-						<Minus class="h-3.5 w-3.5" aria-hidden="true" />
+						<Minus class="h-4 w-4 md:h-3.5 md:w-3.5" aria-hidden="true" />
 					</button>
 				</div>
 			</div>

@@ -131,6 +131,102 @@ jobs:
           if [ ! -d "src-tauri/gen/android" ]; then
             pnpm tauri android init --ci
           fi
+          # Patch dark/light splash & window background resources (idempotent, aapt2-safe)
+          mkdir -p src-tauri/gen/android/app/src/main/res/values \
+                   src-tauri/gen/android/app/src/main/res/values-night \
+                   src-tauri/gen/android/app/src/main/res/values-v31
+          python3 - << 'XML_EOF'
+          import os
+          import xml.etree.ElementTree as ET
+
+          res_dir = "src-tauri/gen/android/app/src/main/res"
+          values_dir = os.path.join(res_dir, "values")
+          night_dir = os.path.join(res_dir, "values-night")
+          v31_dir = os.path.join(res_dir, "values-v31")
+
+          def upsert_color(path, name, value):
+              if os.path.exists(path):
+                  tree = ET.parse(path)
+                  root = tree.getroot()
+              else:
+                  root = ET.Element("resources")
+                  tree = ET.ElementTree(root)
+              for el in root.findall("color"):
+                  if el.attrib.get("name") == name:
+                      el.text = value
+                      break
+              else:
+                  el = ET.SubElement(root, "color", {"name": name})
+                  el.text = value
+              ET.indent(tree, space="    ")
+              tree.write(path, encoding="utf-8", xml_declaration=True)
+
+          def upsert_item(style_el, name, value):
+              for item in style_el.findall("item"):
+                  if item.attrib.get("name") == name:
+                      item.text = value
+                      return
+              item = ET.SubElement(style_el, "item", {"name": name})
+              item.text = value
+
+          upsert_color(os.path.join(values_dir, "colors.xml"), "xm_splash_bg", "#F8FAFC")
+          upsert_color(os.path.join(night_dir, "colors.xml"), "xm_splash_bg", "#000000")
+
+          candidates = [
+              os.path.join(values_dir, "styles.xml"),
+              os.path.join(values_dir, "themes.xml"),
+          ]
+          existing = [p for p in candidates if os.path.exists(p)]
+
+          style_name = "Theme.xmemos"
+          style_parent = "Theme.Material3.DayNight.NoActionBar"
+          copied_items = []
+          target_path = None
+          target_tree = None
+          target_style = None
+
+          for p in existing:
+              t = ET.parse(p)
+              r = t.getroot()
+              for s in r.findall("style"):
+                  if s.attrib.get("name") == "Theme.xmemos":
+                      target_path, target_tree, target_style = p, t, s
+                      break
+              if target_style is not None:
+                  break
+
+          if target_style is None and existing:
+              p = existing[0]
+              t = ET.parse(p)
+              r = t.getroot()
+              styles = r.findall("style")
+              if styles:
+                  target_path, target_tree, target_style = p, t, styles[0]
+
+          if target_style is not None:
+              style_name = target_style.attrib.get("name", style_name)
+              style_parent = target_style.attrib.get("parent", "")
+              upsert_item(target_style, "android:windowBackground", "@color/xm_splash_bg")
+              ET.indent(target_tree, space="    ")
+              target_tree.write(target_path, encoding="utf-8", xml_declaration=True)
+              for item in target_style.findall("item"):
+                  copied_items.append((dict(item.attrib), item.text))
+          else:
+              copied_items.append(({"name": "android:windowBackground"}, "@color/xm_splash_bg"))
+
+          v31_root = ET.Element("resources")
+          v31_style_attribs = {"name": style_name}
+          if style_parent:
+              v31_style_attribs["parent"] = style_parent
+          v31_style = ET.SubElement(v31_root, "style", v31_style_attribs)
+          for attrib, text in copied_items:
+              el = ET.SubElement(v31_style, "item", attrib)
+              el.text = text
+          upsert_item(v31_style, "android:windowSplashScreenBackground", "@color/xm_splash_bg")
+          v31_tree = ET.ElementTree(v31_root)
+          ET.indent(v31_tree, space="    ")
+          v31_tree.write(os.path.join(v31_dir, "styles.xml"), encoding="utf-8", xml_declaration=True)
+          XML_EOF
           # Generate all Android mipmap launcher & adaptive icons from canonical Liquid Glass icon
           pnpm tauri icon src-tauri/icons/icon.png
           pnpm version:sync
@@ -143,8 +239,16 @@ jobs:
 
           # Xmemos & Tauri v2 Android runtime keep rules
           -keep class app.tauri.** { *; }
-          -keep class org.xmemos.** { *; }
-          -keepclassmembers class org.xmemos.storage.** { *; }
+          -keep class org.xmemos.storage.XmemosStoragePlugin { *; }
+          -keep class org.xmemos.storage.XmemosStoragePlugin$** { *; }
+          -keep class org.xmemos.storage.XmemosEarlyStartupProvider { *; }
+          -keep class org.xmemos.storage.XmemosMemoWidgetProvider { *; }
+          -keep class org.xmemos.storage.XmemosMemoWidgetProvider$** { *; }
+          -keep @app.tauri.annotation.InvokeArg class org.xmemos.** { *; }
+          -keep @app.tauri.annotation.TauriPlugin class org.xmemos.** { *; }
+          -keepclassmembers class * {
+              @app.tauri.annotation.Command <methods>;
+          }
           -keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod
           # Jackson (used internally by Tauri Android) checks optional JDK desktop java.beans.* classes at runtime
           -dontwarn java.beans.ConstructorProperties

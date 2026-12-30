@@ -20,22 +20,24 @@
 -->
 
 <script lang="ts">
-	import { tick, untrack } from 'svelte';
+	import { onDestroy, onMount, tick, untrack } from 'svelte';
 	import { invoke, isTauri } from '@tauri-apps/api/core';
 	import { page } from '$app/state';
-	import { goto } from '$app/navigation';
 	import { Button, Chip } from 'konsta/svelte';
-	import { MapPin, Navigation, Plus, X } from 'lucide-svelte';
+	import { Loader2, MapPin, Navigation, Plus, Search, WifiOff, X } from 'lucide-svelte';
 
 	import { memoApi } from '#lib/api/memo.ts';
 	import type { MemoLocation, MemoView, TagCount } from '#lib/types/memo.ts';
 	import { i18n } from '#lib/i18n/index.svelte.ts';
 	import { authState } from '#lib/state/auth.svelte.ts';
 	import { confirmDeleteState } from '#lib/state/confirm-delete.svelte.ts';
-	import { filterState } from '#lib/state/filters.svelte.ts';
 	import { memosState } from '#lib/state/memos.svelte.ts';
 	import { toastState } from '#lib/state/toast.svelte.ts';
-	import { reverseGeocodeNearestPlace } from '#lib/utils/geocode.ts';
+	import {
+		reverseGeocodeNearestPlace,
+		searchPlaces,
+		type PlaceSearchResult
+	} from '#lib/utils/geocode.ts';
 	import { isDesktopTauri } from '#lib/utils/platform.ts';
 	import AppShell from '#lib/components/layout/AppShell.svelte';
 	import OsmMapCanvas, { type MapCluster } from '#lib/components/map/OsmMapCanvas.svelte';
@@ -43,6 +45,9 @@
 	import MemoEditor from '#lib/components/memo/MemoEditor.svelte';
 	import TagTree from '#lib/components/tag/TagTree.svelte';
 	import KonstaSkeleton from '#lib/components/ui/KonstaSkeleton.svelte';
+
+	const DATA_SAVER_STORAGE_KEY = 'xmemos.map.dataSaver.v1';
+	const searchListboxId = 'xm-map-search-results';
 
 	let locatedMemos = $state<MemoView[]>([]);
 	let loading = $state(true);
@@ -53,7 +58,22 @@
 	let editingMemo = $state<MemoView | null>(null);
 	let composeLocation = $state<MemoLocation | null>(null);
 	let detailPanelEl = $state<HTMLElement | null>(null);
+	let mapCanvasRef = $state<ReturnType<typeof OsmMapCanvas> | null>(null);
 	let loadSeq = 0;
+
+	let offlineOnly = $state(false);
+	let locatingGps = $state(false);
+
+	let searchQuery = $state('');
+	let searchResults = $state<PlaceSearchResult[]>([]);
+	let searching = $state(false);
+	let searchOpen = $state(false);
+	let activeSearchIndex = $state(-1);
+	let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+	let searchAbort: AbortController | null = null;
+
+	let pinGeocodeSeq = 0;
+	let reverseAbort: AbortController | null = null;
 
 	let focusMemoUid = $derived(page.url.searchParams.get('memo'));
 
@@ -77,6 +97,157 @@
 			m.memo.payload.tags.some((t) => t === selectedTag || t.startsWith(prefix))
 		);
 	});
+
+	onMount(() => {
+		try {
+			offlineOnly = window.localStorage.getItem(DATA_SAVER_STORAGE_KEY) === '1';
+		} catch {
+			// Ignore localStorage access errors
+		}
+	});
+
+	function toggleDataSaver(): void {
+		offlineOnly = !offlineOnly;
+		try {
+			window.localStorage.setItem(DATA_SAVER_STORAGE_KEY, offlineOnly ? '1' : '0');
+		} catch {
+			// Ignore localStorage write errors
+		}
+	}
+
+	function cancelPendingSearch(): void {
+		if (searchDebounceTimer) {
+			clearTimeout(searchDebounceTimer);
+			searchDebounceTimer = null;
+		}
+		if (searchAbort) {
+			searchAbort.abort();
+			searchAbort = null;
+		}
+	}
+
+	function cancelPendingReverse(): void {
+		if (reverseAbort) {
+			reverseAbort.abort();
+			reverseAbort = null;
+		}
+	}
+
+	function handleSearchInput(): void {
+		const q = searchQuery.trim();
+		activeSearchIndex = -1;
+		cancelPendingSearch();
+		if (q.length < 2) {
+			searchResults = [];
+			searching = false;
+			searchOpen = false;
+			return;
+		}
+		searching = true;
+		searchOpen = true;
+		searchDebounceTimer = setTimeout(() => {
+			searchDebounceTimer = null;
+			const controller = new AbortController();
+			searchAbort = controller;
+			void searchPlaces(q, i18n.bcp47, controller.signal)
+				.then((results) => {
+					if (controller.signal.aborted) return;
+					searchResults = results;
+					activeSearchIndex = results.length > 0 ? 0 : -1;
+				})
+				.catch(() => {
+					if (controller.signal.aborted) return;
+					searchResults = [];
+					activeSearchIndex = -1;
+				})
+				.finally(() => {
+					if (!controller.signal.aborted) {
+						searching = false;
+						if (searchAbort === controller) searchAbort = null;
+					}
+				});
+		}, 400);
+	}
+
+	function clearSearch(): void {
+		cancelPendingSearch();
+		searchQuery = '';
+		searchResults = [];
+		searching = false;
+		searchOpen = false;
+		activeSearchIndex = -1;
+	}
+
+	function selectSearchResult(result: PlaceSearchResult): void {
+		cancelPendingSearch();
+		cancelPendingReverse();
+		selectedCluster = null;
+		droppedPin = {
+			placeholder: result.label || result.displayName,
+			latitude: result.latitude,
+			longitude: result.longitude
+		};
+		searchQuery = '';
+		searchResults = [];
+		searchOpen = false;
+		searching = false;
+		activeSearchIndex = -1;
+		void tick().then(() => {
+			mapCanvasRef?.fitAllResults();
+			void scrollDetailIntoViewOnMobile();
+		});
+	}
+
+	function handleSearchKeydown(event: KeyboardEvent): void {
+		if (!searchOpen) return;
+		if (event.key === 'ArrowDown') {
+			event.preventDefault();
+			if (searchResults.length > 0) {
+				activeSearchIndex = (activeSearchIndex + 1) % searchResults.length;
+			}
+		} else if (event.key === 'ArrowUp') {
+			event.preventDefault();
+			if (searchResults.length > 0) {
+				activeSearchIndex = (activeSearchIndex - 1 + searchResults.length) % searchResults.length;
+			}
+		} else if (event.key === 'Enter') {
+			const selected = activeSearchIndex >= 0 ? searchResults[activeSearchIndex] : undefined;
+			if (selected) {
+				event.preventDefault();
+				selectSearchResult(selected);
+			}
+		} else if (event.key === 'Escape') {
+			event.preventDefault();
+			event.stopPropagation();
+			searchOpen = false;
+			activeSearchIndex = -1;
+		}
+	}
+
+	function handleLocateMe(): void {
+		if (locatingGps) return;
+		if (typeof navigator === 'undefined' || !navigator.geolocation) {
+			toastState.show(i18n.t('map.gpsUnavailable'), 'error');
+			return;
+		}
+		locatingGps = true;
+		navigator.geolocation.getCurrentPosition(
+			(pos) => {
+				locatingGps = false;
+				const lat = Math.round(pos.coords.latitude * 1_000_000) / 1_000_000;
+				const lng = Math.round(pos.coords.longitude * 1_000_000) / 1_000_000;
+				handleDropPin(lat, lng);
+				void tick().then(() => {
+					mapCanvasRef?.fitAllResults();
+				});
+			},
+			() => {
+				locatingGps = false;
+				toastState.show(i18n.t('map.gpsUnavailable'), 'error');
+			},
+			{ enableHighAccuracy: true, timeout: 10_000, maximumAge: 60_000 }
+		);
+	}
 
 	function buildOsmAndGeoUrl(lat: number, lng: number, label: string): string {
 		const safeLabel = encodeURIComponent(label || `${lat.toFixed(5)}, ${lng.toFixed(5)}`);
@@ -141,26 +312,32 @@
 	}
 
 	function handleSelectCluster(cluster: MapCluster): void {
+		cancelPendingReverse();
 		droppedPin = null;
 		selectedCluster = cluster;
 		void scrollDetailIntoViewOnMobile();
 	}
 
-	let pinGeocodeSeq = 0;
-
 	function handleDropPin(lat: number, lng: number): void {
+		cancelPendingReverse();
 		selectedCluster = null;
 		const seq = ++pinGeocodeSeq;
+		const controller = new AbortController();
+		reverseAbort = controller;
 		droppedPin = {
 			placeholder: `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
 			latitude: lat,
 			longitude: lng
 		};
 		void scrollDetailIntoViewOnMobile();
-		void reverseGeocodeNearestPlace(lat, lng, i18n.bcp47).then((place) => {
-			if (seq !== pinGeocodeSeq || !place || !droppedPin) return;
-			droppedPin = { ...droppedPin, placeholder: place };
-		});
+		void reverseGeocodeNearestPlace(lat, lng, i18n.bcp47, controller.signal)
+			.then((place) => {
+				if (seq !== pinGeocodeSeq || controller.signal.aborted || !place || !droppedPin) return;
+				droppedPin = { ...droppedPin, placeholder: place };
+			})
+			.finally(() => {
+				if (reverseAbort === controller) reverseAbort = null;
+			});
 	}
 
 	function openWriteHere(loc: MemoLocation): void {
@@ -201,6 +378,11 @@
 			}
 		});
 	}
+
+	onDestroy(() => {
+		cancelPendingSearch();
+		cancelPendingReverse();
+	});
 
 	$effect(() => {
 		const uid = authState.currentUser?.id ?? null;
@@ -257,7 +439,7 @@
 	{/snippet}
 
 	<div class="flex flex-col gap-3 md:h-[calc(100dvh-5.25rem)] md:overflow-hidden">
-		<!-- Compact Map Status & Active Tag Pill Bar -->
+		<!-- Status, Active Tag Pill & Data-Saver Toggle -->
 		<div class="flex shrink-0 flex-wrap items-center justify-between gap-2 px-0.5">
 			<div class="flex flex-wrap items-center gap-2 text-xs xm-text-secondary">
 				<span class="inline-flex items-center gap-1.5 font-semibold xm-text-primary tabular-nums">
@@ -267,11 +449,121 @@
 				<span class="hidden xm-text-muted sm:inline">•</span>
 				<span class="hidden xm-text-muted sm:inline">{i18n.t('map.hintTapToPin')}</span>
 				{#if selectedTag}
-					<Chip deleteButton class="!text-xs" onDelete={() => (selectedTag = null)}>
+					<Chip
+						deleteButton
+						class="min-h-[44px] !text-xs md:min-h-0"
+						onDelete={() => (selectedTag = null)}
+					>
 						#{selectedTag}
 					</Chip>
 				{/if}
 			</div>
+
+			<button
+				type="button"
+				aria-pressed={offlineOnly}
+				class="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--xm-accent)] md:min-h-[34px] {offlineOnly
+					? 'border-[var(--xm-accent)] bg-[var(--xm-accent)]/12 text-[var(--xm-accent)]'
+					: 'border-[var(--xm-border)] bg-[var(--xm-surface)] xm-text-secondary hover:bg-[var(--xm-surface-subtle)] hover:text-[var(--xm-text-primary)]'}"
+				onclick={toggleDataSaver}
+			>
+				<WifiOff class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+				<span>{offlineOnly ? i18n.t('map.dataSaverActive') : i18n.t('map.dataSaver')}</span>
+			</button>
+		</div>
+
+		<!-- Place Search Bar -->
+		<div class="relative z-30 shrink-0">
+			<div class="relative flex items-center">
+				<Search
+					class="pointer-events-none absolute left-3 h-4 w-4 xm-text-muted"
+					aria-hidden="true"
+				/>
+				<input
+					type="search"
+					role="combobox"
+					aria-expanded={searchOpen}
+					aria-controls={searchOpen && !searching && searchResults.length > 0 ? searchListboxId : undefined}
+					aria-autocomplete="list"
+					aria-activedescendant={activeSearchIndex >= 0
+						? `${searchListboxId}-opt-${activeSearchIndex}`
+						: undefined}
+					aria-label={i18n.t('map.searchPlaceholder')}
+					placeholder={i18n.t('map.searchPlaceholder')}
+					bind:value={searchQuery}
+					oninput={handleSearchInput}
+					onkeydown={handleSearchKeydown}
+					onfocus={() => {
+						if (searchResults.length > 0 || searching) searchOpen = true;
+					}}
+					class="min-h-[44px] w-full rounded-xl border border-[var(--xm-border)] bg-[var(--xm-surface)] py-2 pr-12 pl-9 text-base md:pr-10 xm-text-primary placeholder:xm-text-muted focus:border-[var(--xm-accent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--xm-accent)]/30 md:min-h-[38px] md:text-sm"
+				/>
+				{#if searchQuery}
+					<button
+						type="button"
+						aria-label={i18n.t('home.clearSearch')}
+						class="absolute right-0.5 flex h-11 w-11 cursor-pointer items-center justify-center rounded-lg xm-text-muted transition-colors hover:bg-[var(--xm-surface-subtle)] hover:text-[var(--xm-text-primary)] md:h-8 md:w-8"
+						onclick={clearSearch}
+					>
+						<X class="h-4 w-4" aria-hidden="true" />
+					</button>
+				{/if}
+			</div>
+
+			{#if searchOpen}
+				<div
+					class="absolute right-0 left-0 top-full z-40 mt-1.5 max-h-64 overflow-y-auto rounded-xl border border-[var(--xm-border)] bg-[var(--xm-surface)] shadow-lg"
+				>
+					<div aria-live="polite" class="sr-only">
+						{#if searching}
+							{i18n.t('map.searching')}
+						{:else if searchResults.length === 0}
+							{i18n.t('map.noSearchResults')}
+						{:else}
+							{searchResults.length}
+						{/if}
+					</div>
+
+					{#if searching}
+						<div class="flex min-h-[44px] items-center gap-2 px-3 py-2 text-sm xm-text-secondary">
+							<Loader2 class="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+							<span>{i18n.t('map.searching')}</span>
+						</div>
+					{:else if searchResults.length === 0}
+						<div class="flex min-h-[44px] items-center px-3 py-2 text-sm xm-text-muted">
+							{i18n.t('map.noSearchResults')}
+						</div>
+					{:else}
+						<ul id={searchListboxId} role="listbox" class="divide-y divide-[var(--xm-border)]">
+							{#each searchResults as item, idx (`${item.latitude},${item.longitude},${idx}`)}
+								<li role="presentation">
+									<button
+										id={`${searchListboxId}-opt-${idx}`}
+										role="option"
+										aria-selected={activeSearchIndex === idx}
+										type="button"
+										class="flex min-h-[44px] w-full cursor-pointer flex-col items-start justify-center px-3 py-2 text-left transition-colors {activeSearchIndex ===
+										idx
+											? 'bg-[var(--xm-surface-subtle)]'
+											: 'hover:bg-[var(--xm-surface-subtle)]'}"
+										onmouseenter={() => (activeSearchIndex = idx)}
+										onclick={() => selectSearchResult(item)}
+									>
+										<span class="w-full truncate text-sm font-medium xm-text-primary">
+											{item.label}
+										</span>
+										{#if item.displayName && item.displayName !== item.label}
+											<span class="w-full truncate text-xs xm-text-muted">
+												{item.displayName}
+											</span>
+										{/if}
+									</button>
+								</li>
+							{/each}
+						</ul>
+					{/if}
+				</div>
+			{/if}
 		</div>
 
 		{#if loading && locatedMemos.length === 0}
@@ -293,13 +585,20 @@
 					</div>
 				{/if}
 
-				<!-- Interactive OsmAnd / OpenStreetMap Offline-First Canvas -->
-				<div class="order-1 h-[min(60dvh,460px)] min-h-[340px] w-full min-w-0 shrink-0 sm:h-[480px] md:h-full md:min-h-0 md:flex-1 md:shrink">
+				<!-- Interactive OpenStreetMap Offline-First Canvas -->
+				<div
+					class="order-1 h-[min(66dvh,540px)] min-h-[380px] w-full min-w-0 shrink-0 md:h-[min(72dvh,680px)] md:max-h-full md:flex-1 md:shrink"
+				>
 					<OsmMapCanvas
+						bind:this={mapCanvasRef}
 						memos={visibleMemos}
 						selectedClusterId={selectedCluster?.id ?? null}
 						{droppedPin}
 						{focusMemoUid}
+						controlsPosition="bottom-right"
+						{offlineOnly}
+						{locatingGps}
+						onLocateMe={handleLocateMe}
 						onSelectCluster={handleSelectCluster}
 						onDropPin={handleDropPin}
 					/>
@@ -317,14 +616,16 @@
 					<aside
 						bind:this={detailPanelEl}
 						aria-label={i18n.t('map.selectedMemos')}
-						class="glass-surface order-2 flex w-full flex-col overflow-hidden rounded-2xl border border-[var(--xm-divider)] lg:h-full lg:w-[356px] lg:shrink-0 xl:w-[388px]"
+						class="glass-surface order-2 flex w-full flex-col overflow-hidden rounded-2xl border border-[var(--xm-border)] lg:h-full lg:w-[356px] lg:shrink-0 xl:w-[388px]"
 					>
 						<div
 							class="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--xm-divider)] px-4 py-3"
 						>
 							<div class="min-w-0">
 								<h2 class="truncate text-sm font-bold xm-text-primary">
-									{selectedCluster ? selectedCluster.label : (droppedPin?.placeholder || i18n.t('map.newPinTitle'))}
+									{selectedCluster
+										? selectedCluster.label
+										: droppedPin?.placeholder || i18n.t('map.newPinTitle')}
 								</h2>
 								<p class="truncate text-[11px] xm-text-muted tabular-nums">
 									{activeLoc.latitude.toFixed(5)}, {activeLoc.longitude.toFixed(5)}
@@ -332,9 +633,10 @@
 							</div>
 							<button
 								type="button"
-								aria-label={i18n.t('calendar.closePanel')}
-								class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full xm-text-secondary transition-colors hover:bg-[var(--xm-surface-subtle)] hover:text-[var(--xm-text-primary)]"
+								aria-label={i18n.t('common.close')}
+								class="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full xm-text-secondary transition-colors hover:bg-[var(--xm-surface-subtle)] hover:text-[var(--xm-text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--xm-accent)] md:h-9 md:w-9"
 								onclick={() => {
+									cancelPendingReverse();
 									selectedCluster = null;
 									droppedPin = null;
 								}}
@@ -376,10 +678,17 @@
 						</div>
 
 						<!-- Footer Actions: Write Here + Open in OsmAnd -->
-						<div class="flex shrink-0 flex-wrap items-center gap-2 border-t border-[var(--xm-divider)] p-3">
+						<div
+							class="flex shrink-0 flex-wrap items-center gap-2 border-t border-[var(--xm-divider)] p-3"
+						>
 							{#if authState.isAuthenticated}
 								<div class="min-w-0 flex-1">
-									<Button small rounded onclick={() => openWriteHere(activeLoc)}>
+									<Button
+										small
+										rounded
+										class="min-h-[44px] md:min-h-0"
+										onclick={() => openWriteHere(activeLoc)}
+									>
 										<Plus class="mr-1 h-3.5 w-3.5" aria-hidden="true" />
 										{i18n.t('map.writeHere')}
 									</Button>
@@ -390,6 +699,7 @@
 								tonal
 								rounded
 								inline
+								class="min-h-[44px] md:min-h-0"
 								onclick={() => openInOsmAnd(activeLoc)}
 							>
 								<Navigation class="mr-1 h-3.5 w-3.5" aria-hidden="true" />

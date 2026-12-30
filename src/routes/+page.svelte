@@ -26,7 +26,7 @@
 
 	import type { MemoView } from '#lib/types/memo.ts';
 	import { i18n, type TranslationKey } from '#lib/i18n/index.svelte.ts';
-	import { tick, untrack } from 'svelte';
+	import { onMount, tick, untrack, type Component } from 'svelte';
 	import { authState } from '#lib/state/auth.svelte.ts';
 	import { desktopLayoutState } from '#lib/state/desktop-layout.svelte.ts';
 	import { confirmDeleteState } from '#lib/state/confirm-delete.svelte.ts';
@@ -37,7 +37,21 @@
 	import { toastState } from '#lib/state/toast.svelte.ts';
 	import AppShell from '#lib/components/layout/AppShell.svelte';
 	import MemoCard from '#lib/components/memo/MemoCard.svelte';
-	import MemoEditor from '#lib/components/memo/MemoEditor.svelte';
+	type AnyComponent = Component<any>;
+	let memoEditorPromise: Promise<{ default: AnyComponent }> | null = null;
+	function loadMemoEditor(): Promise<{ default: AnyComponent }> {
+		memoEditorPromise ??= import('#lib/components/memo/MemoEditor.svelte') as Promise<{
+			default: AnyComponent;
+		}>;
+		return memoEditorPromise;
+	}
+
+	onMount(() => {
+		const timer = setTimeout(() => {
+			void loadMemoEditor();
+		}, 1500);
+		return () => clearTimeout(timer);
+	});
 	import MemoMasonryGrid from '#lib/components/memo/MemoMasonryGrid.svelte';
 	import InfiniteScrollSentinel from '#lib/components/ui/InfiniteScrollSentinel.svelte';
 	import KonstaSkeleton from '#lib/components/ui/KonstaSkeleton.svelte';
@@ -492,16 +506,18 @@
 </AppShell>
 
 {#if editorOpened}
-	<MemoEditor
-		opened={editorOpened}
-		{editingMemo}
-		initialDate={editingMemo ? null : filterState.selectedDate}
-		onSaved={() => {
-			void memosState.loadSidebarMetadata(authState.currentUser?.id ?? null);
-		}}
-		onClose={() => {
-			editorOpened = false;
-			editingMemo = null;
-		}}
-	/>
+	{#await loadMemoEditor() then { default: MemoEditor }}
+		<MemoEditor
+			opened={editorOpened}
+			{editingMemo}
+			initialDate={editingMemo ? null : filterState.selectedDate}
+			onSaved={() => {
+				void memosState.loadSidebarMetadata(authState.currentUser?.id ?? null);
+			}}
+			onClose={() => {
+				editorOpened = false;
+				editingMemo = null;
+			}}
+		/>
+	{/await}
 {/if}

@@ -21,7 +21,7 @@
 
 <script lang="ts">
 	import { i18n } from '#lib/i18n/index.svelte.ts';
-	import { onDestroy, untrack } from 'svelte';
+	import { onDestroy, onMount, untrack } from 'svelte';
 	import {
 		Bold,
 		CheckSquare,
@@ -30,14 +30,17 @@
 		Columns2,
 		Eye,
 		FileCode2,
+		Globe,
 		Hash,
 		Heading2,
 		Italic,
 		Link2,
 		List,
 		ListOrdered,
-		LocateFixed,
+		Lock,
 		MapPin,
+		Maximize2,
+		Minimize2,
 		Paperclip,
 		PencilLine,
 		Quote,
@@ -47,9 +50,11 @@
 		Strikethrough,
 		Undo2,
 		UploadCloud,
+		Users,
 		X
 	} from 'lucide-svelte';
 
+	import { isTauri } from '@tauri-apps/api/core';
 	import { memoApi } from '#lib/api/memo.ts';
 	import { resourceApi } from '#lib/api/resource.ts';
 	import { systemApi } from '#lib/api/system.ts';
@@ -59,6 +64,10 @@
 	import { memosState } from '#lib/state/memos.svelte.ts';
 	import { shortcutsState } from '#lib/state/shortcuts.svelte.ts';
 	import { toastState } from '#lib/state/toast.svelte.ts';
+	import {
+		resolveNativePickError,
+		resolveNativePickResult
+	} from '#lib/utils/attachment-picker.ts';
 	import { isCoordinateOnlyLabel, reverseGeocodeNearestPlace } from '#lib/utils/geocode.ts';
 	import {
 		formatCurrentLocalDateTimeInput,
@@ -67,6 +76,15 @@
 		parseLocalDateTimeInput
 	} from '#lib/utils/date.ts';
 	import { keyboardState } from '#lib/utils/keyboard.svelte.ts';
+	import {
+		clampEditorBounds,
+		computeResizedBounds,
+		getDefaultEditorBounds,
+		loadEditorWindowPrefs,
+		saveEditorWindowPrefs,
+		type EditorWindowBounds,
+		type ResizeDirection
+	} from '#lib/utils/editor-window.ts';
 	import {
 		EditorHistory,
 		cycleHeading,
@@ -143,7 +161,7 @@
 	let locationLat = $state('');
 	let locationLng = $state('');
 	let hadOriginalLocation = $state(false);
-	let locatingGps = $state(false);
+	let pickingAttachment = $state(false);
 	let attachedResources = $state<Resource[]>([]);
 	let localPreviewUrls = $state<Map<number, string>>(new Map());
 	let activeUploads = $state<UploadProgressItem[]>([]);
@@ -157,6 +175,132 @@
 	let selEnd = $state(0);
 	let fileInputEl = $state<HTMLInputElement | null>(null);
 	let textareaEl = $state<HTMLTextAreaElement | null>(null);
+	let previewContent = $state('');
+	let previewTimer: ReturnType<typeof setTimeout> | null = null;
+	let selectionRafId: number | null = null;
+
+	let isDesktopViewport = $state(
+		typeof window !== 'undefined' ? window.innerWidth >= 768 : false
+	);
+	let windowBounds = $state<EditorWindowBounds>(
+		typeof window !== 'undefined'
+			? getDefaultEditorBounds(window.innerWidth, window.innerHeight, 'write')
+			: { x: 120, y: 64, width: 960, height: 740, maximized: false }
+	);
+	let isResizing = $state(false);
+	let activeResize: {
+		dir: ResizeDirection;
+		startX: number;
+		startY: number;
+		startBounds: EditorWindowBounds;
+	} | null = null;
+
+	function syncDesktopWindowBounds(preferSaved = true): void {
+		if (typeof window === 'undefined') return;
+		const vw = window.innerWidth;
+		const vh = window.innerHeight;
+		isDesktopViewport = vw >= 768;
+		if (!isDesktopViewport) return;
+		const saved = preferSaved ? loadEditorWindowPrefs() : null;
+		const base = saved ?? getDefaultEditorBounds(vw, vh, editorTab);
+		windowBounds = clampEditorBounds(base, vw, vh);
+	}
+
+	function toggleMaximizeWindow(): void {
+		if (typeof window === 'undefined' || !isDesktopViewport) return;
+		const next: EditorWindowBounds = {
+			...clampEditorBounds(windowBounds, window.innerWidth, window.innerHeight),
+			maximized: !windowBounds.maximized
+		};
+		windowBounds = next;
+		saveEditorWindowPrefs(next);
+	}
+
+	function startWindowResize(dir: ResizeDirection, e: PointerEvent): void {
+		if (typeof window === 'undefined' || !isDesktopViewport) return;
+		e.preventDefault();
+		e.stopPropagation();
+		const target = e.currentTarget as HTMLElement;
+		target.setPointerCapture(e.pointerId);
+		const vw = window.innerWidth;
+		const vh = window.innerHeight;
+		const startBounds: EditorWindowBounds = windowBounds.maximized
+			? { x: 16, y: 16, width: vw - 32, height: vh - 32, maximized: false }
+			: { ...windowBounds };
+		activeResize = { dir, startX: e.clientX, startY: e.clientY, startBounds };
+		isResizing = true;
+	}
+
+	function moveWindowResize(e: PointerEvent): void {
+		if (!activeResize || typeof window === 'undefined') return;
+		windowBounds = computeResizedBounds(
+			activeResize.startBounds,
+			activeResize.dir,
+			e.clientX - activeResize.startX,
+			e.clientY - activeResize.startY,
+			window.innerWidth,
+			window.innerHeight
+		);
+	}
+
+	function endWindowResize(e: PointerEvent): void {
+		if (!activeResize) return;
+		const target = e.currentTarget as HTMLElement;
+		if (target.hasPointerCapture(e.pointerId)) {
+			target.releasePointerCapture(e.pointerId);
+		}
+		activeResize = null;
+		isResizing = false;
+		saveEditorWindowPrefs(windowBounds);
+	}
+
+	function handleGripKeydown(e: KeyboardEvent): void {
+		if (typeof window === 'undefined' || !isDesktopViewport) return;
+		const step = e.shiftKey ? 64 : 24;
+		const vw = window.innerWidth;
+		const vh = window.innerHeight;
+		if (e.key === 'Home') {
+			e.preventDefault();
+			windowBounds = getDefaultEditorBounds(vw, vh, editorTab);
+			saveEditorWindowPrefs(windowBounds);
+			return;
+		}
+		let dx = 0;
+		let dy = 0;
+		if (e.key === 'ArrowRight') dx = step;
+		else if (e.key === 'ArrowLeft') dx = -step;
+		else if (e.key === 'ArrowDown') dy = step;
+		else if (e.key === 'ArrowUp') dy = -step;
+		else return;
+		e.preventDefault();
+		const base = windowBounds.maximized
+			? { x: 16, y: 16, width: vw - 32, height: vh - 32, maximized: false }
+			: windowBounds;
+		windowBounds = computeResizedBounds(base, 'se', dx, dy, vw, vh);
+		saveEditorWindowPrefs(windowBounds);
+	}
+
+	let desktopDialogStyle = $derived.by((): string => {
+		if (!isDesktopViewport) return '';
+		if (windowBounds.maximized) {
+			return 'left:16px;top:16px;width:calc(100vw - 32px);height:calc(100dvh - 32px);max-width:none;max-height:none;';
+		}
+		return `left:${windowBounds.x}px;top:${windowBounds.y}px;width:${windowBounds.width}px;height:${windowBounds.height}px;max-width:none;max-height:none;`;
+	});
+
+	onMount(() => {
+		syncDesktopWindowBounds(true);
+		const onResize = (): void => {
+			const vw = window.innerWidth;
+			const vh = window.innerHeight;
+			isDesktopViewport = vw >= 768;
+			if (isDesktopViewport) {
+				windowBounds = clampEditorBounds(windowBounds, vw, vh);
+			}
+		};
+		window.addEventListener('resize', onResize);
+		return () => window.removeEventListener('resize', onResize);
+	});
 
 	const history = new EditorHistory({ content: '', start: 0, end: 0 }, 100);
 	let canUndo = $state(false);
@@ -164,6 +308,7 @@
 	let typingHistoryTimer: ReturnType<typeof setTimeout> | null = null;
 
 	let initialSnapshot = $state<EditorSnapshot | null>(null);
+	let resourceIdsKey = $derived(attachedResources.map((r) => r.id).join(','));
 
 	function captureSnapshot(): EditorSnapshot {
 		return {
@@ -174,27 +319,60 @@
 			locationLng,
 			customDateStr,
 			useCustomTimestamp,
-			resourceIds: attachedResources.map((r) => r.id).join(',')
+			resourceIds: resourceIdsKey
 		};
 	}
 
 	let isDirty = $derived.by((): boolean => {
 		if (!opened || !initialSnapshot) return false;
-		const cur = captureSnapshot();
+		if (content.length !== initialSnapshot.content.length) return true;
 		return (
-			cur.content !== initialSnapshot.content ||
-			cur.visibility !== initialSnapshot.visibility ||
-			cur.locationLabel !== initialSnapshot.locationLabel ||
-			cur.locationLat !== initialSnapshot.locationLat ||
-			cur.locationLng !== initialSnapshot.locationLng ||
-			cur.customDateStr !== initialSnapshot.customDateStr ||
-			cur.useCustomTimestamp !== initialSnapshot.useCustomTimestamp ||
-			cur.resourceIds !== initialSnapshot.resourceIds
+			visibility !== initialSnapshot.visibility ||
+			locationLabel !== initialSnapshot.locationLabel ||
+			locationLat !== initialSnapshot.locationLat ||
+			locationLng !== initialSnapshot.locationLng ||
+			customDateStr !== initialSnapshot.customDateStr ||
+			useCustomTimestamp !== initialSnapshot.useCustomTimestamp ||
+			resourceIdsKey !== initialSnapshot.resourceIds ||
+			content !== initialSnapshot.content
 		);
 	});
 
 	let activeFormats = $derived(detectActiveFormats(content, selStart, selEnd));
 	let charCount = $derived(content.length);
+	let lineCount = $state(1);
+
+	$effect(() => {
+		if (!opened) return;
+		const current = content;
+		if (current.length === 0) {
+			lineCount = 1;
+			return;
+		}
+		if (current.length <= 120_000) {
+			let lines = 1;
+			for (let i = 0; i < current.length; i += 1) {
+				if (current.charCodeAt(i) === 10) lines += 1;
+			}
+			lineCount = lines;
+		}
+	});
+
+	// Adaptively debounce preview markdown updates so 10,000-line typing never blocks input.
+	$effect(() => {
+		if (!opened || (editorTab !== 'split' && editorTab !== 'preview')) return;
+		const current = content;
+		if (previewTimer) clearTimeout(previewTimer);
+		if (previewContent === '' && current !== '') {
+			previewContent = current;
+			return;
+		}
+		const delay = current.length > 60_000 ? 600 : current.length > 15_000 ? 350 : 160;
+		previewTimer = setTimeout(() => {
+			previewTimer = null;
+			previewContent = current;
+		}, delay);
+	});
 
 	const mod = $derived(shortcutsState.modKey);
 	const modSep = $derived(shortcutsState.isMac ? '' : '+');
@@ -206,8 +384,18 @@
 
 	function syncSelection(): void {
 		if (!textareaEl) return;
-		selStart = textareaEl.selectionStart;
-		selEnd = textareaEl.selectionEnd;
+		if (typeof requestAnimationFrame === 'undefined') {
+			selStart = textareaEl.selectionStart;
+			selEnd = textareaEl.selectionEnd;
+			return;
+		}
+		if (selectionRafId !== null) return;
+		selectionRafId = requestAnimationFrame(() => {
+			selectionRafId = null;
+			if (!textareaEl) return;
+			selStart = textareaEl.selectionStart;
+			selEnd = textareaEl.selectionEnd;
+		});
 	}
 
 	function flushPendingTypingHistory(): void {
@@ -299,53 +487,6 @@
 		locationPickerOpened = false;
 	}
 
-	let resolvingPlace = $state(false);
-	let autoFilledLocationLabel = $state(true);
-	let geocodeSeq = 0;
-
-	async function resolveLocationLabel(
-		lat: number,
-		lng: number,
-		forceOverwrite = false
-	): Promise<void> {
-		const shouldUpdate =
-			forceOverwrite || autoFilledLocationLabel || isCoordinateOnlyLabel(locationLabel);
-		if (!shouldUpdate) return;
-		const seq = ++geocodeSeq;
-		resolvingPlace = true;
-		const place = await reverseGeocodeNearestPlace(lat, lng, i18n.bcp47);
-		if (seq !== geocodeSeq) return;
-		resolvingPlace = false;
-		if (place) {
-			locationLabel = place;
-			autoFilledLocationLabel = true;
-		} else if (!locationLabel.trim()) {
-			locationLabel = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
-			autoFilledLocationLabel = true;
-		}
-	}
-
-	function detectCurrentLocation(): void {
-		if (typeof navigator === 'undefined' || !navigator.geolocation) {
-			toastState.show(i18n.t('map.gpsUnavailable'), 'info');
-			return;
-		}
-		locatingGps = true;
-		navigator.geolocation.getCurrentPosition(
-			(pos) => {
-				locationLat = pos.coords.latitude.toFixed(6);
-				locationLng = pos.coords.longitude.toFixed(6);
-				locatingGps = false;
-				void resolveLocationLabel(pos.coords.latitude, pos.coords.longitude);
-			},
-			() => {
-				locatingGps = false;
-				toastState.show(i18n.t('map.gpsUnavailable'), 'info');
-			},
-			{ enableHighAccuracy: true, timeout: 8000 }
-		);
-	}
-
 	let customTimestampKind = $derived.by((): 'past' | 'future' | null => {
 		if (!useCustomTimestamp || !customDateStr) return null;
 		const parsed = parseLocalDateTimeInput(customDateStr);
@@ -357,7 +498,8 @@
 	});
 
 	let activeTagPrefix = $derived.by(() => {
-		const beforeCursor = content.slice(0, selEnd);
+		const winStart = Math.max(0, selEnd - 128);
+		const beforeCursor = content.slice(winStart, selEnd);
 		const match = /(?:^|\s)#([\w\-/]*)$/.exec(beforeCursor);
 		return match ? (match[1] ?? '') : null;
 	});
@@ -418,6 +560,10 @@
 				confirmDiscard = false;
 				return;
 			}
+			if (locationPickerOpened) {
+				locationPickerOpened = false;
+				return;
+			}
 			requestClose();
 		};
 		window.addEventListener('keydown', onWindowKeydown);
@@ -429,6 +575,10 @@
 	onDestroy(() => {
 		if (draftTimer) clearTimeout(draftTimer);
 		if (typingHistoryTimer) clearTimeout(typingHistoryTimer);
+		if (previewTimer) clearTimeout(previewTimer);
+		if (selectionRafId !== null && typeof cancelAnimationFrame !== 'undefined') {
+			cancelAnimationFrame(selectionRafId);
+		}
 		revokeAllPreviewUrls();
 	});
 
@@ -440,6 +590,8 @@
 		void [curEditing, curInitialDate, curInitialLocation];
 		untrack(() => {
 			editorTab = 'write';
+			previewContent = '';
+			syncDesktopWindowBounds(true);
 			dragActive = false;
 			confirmDiscard = false;
 			timestampEditorOpen = false;
@@ -500,14 +652,17 @@
 					locationLabel = curInitialLocation.placeholder || '';
 					locationLat = String(curInitialLocation.latitude);
 					locationLng = String(curInitialLocation.longitude);
-					autoFilledLocationLabel = isCoordinateOnlyLabel(locationLabel);
 					locationPickerOpened = true;
-					if (autoFilledLocationLabel) {
-						void resolveLocationLabel(
+					if (isCoordinateOnlyLabel(locationLabel)) {
+						void reverseGeocodeNearestPlace(
 							curInitialLocation.latitude,
 							curInitialLocation.longitude,
-							true
-						);
+							i18n.bcp47
+						).then((place) => {
+							if (place && isCoordinateOnlyLabel(locationLabel)) {
+								locationLabel = place;
+							}
+						});
 					}
 				} else {
 					locationLabel = '';
@@ -551,11 +706,13 @@
 		if (!opened || editingMemo || parentMemoId) return;
 		const currentContent = content;
 		const currentVis = visibility;
-		const resIds = attachedResources.map((r) => r.id);
+		const currentResKey = resourceIdsKey;
+		const resIds = currentResKey ? currentResKey.split(',').map((id) => Number(id)) : [];
 		if (draftTimer) clearTimeout(draftTimer);
+		const delay = currentContent.length >= 20_000 ? 1200 : 450;
 		draftTimer = setTimeout(() => {
 			void memoApi.saveDraft(currentContent, currentVis, resIds, []).catch(() => {});
-		}, 450);
+		}, delay);
 	});
 
 	function insertInlineFormat(marker: string): void {
@@ -746,26 +903,39 @@
 	}
 
 	async function handlePickAttachment(): Promise<void> {
+		if (pickingAttachment || uploadingCount > 0) return;
 		uploadValidationError = null;
+		if (!isTauri()) {
+			fileInputEl?.click();
+			return;
+		}
+		pickingAttachment = true;
 		try {
 			const picked = await resourceApi.pickDocument(
 				['image/*', 'video/*', 'audio/*', 'application/pdf', '*/*'],
 				true
 			);
-			if (!picked.cancelled && picked.localPath && picked.filename) {
-				if (picked.size > 0 && !checkUploadSizeLimit(picked.filename, picked.size)) {
+			const outcome = resolveNativePickResult(picked, true);
+			if (outcome.kind === 'cancelled') return;
+			if (outcome.kind === 'error') {
+				uploadValidationError = outcome.message;
+				toastState.show(i18n.t('editor.attachmentPickFailed'), 'error');
+				return;
+			}
+			if (outcome.kind === 'import') {
+				if (outcome.size > 0 && !checkUploadSizeLimit(outcome.filename, outcome.size)) {
 					return;
 				}
 				const uploadId = createUploadId();
 				const isCompressible = Boolean(
-					picked.mimeType?.startsWith('image/') || picked.mimeType?.startsWith('video/')
+					outcome.mimeType.startsWith('image/') || outcome.mimeType.startsWith('video/')
 				);
 				activeUploads = [
 					...activeUploads,
 					{
 						id: uploadId,
-						filename: picked.filename,
-						sizeBytes: picked.size ?? 0,
+						filename: outcome.filename,
+						sizeBytes: outcome.size,
 						percent: 20,
 						stage: isCompressible ? 'compressing' : 'uploading'
 					}
@@ -773,9 +943,9 @@
 				const ticker = startProgressTicker(uploadId, 92);
 				try {
 					const res = await resourceApi.importFile({
-						localPath: picked.localPath,
-						filename: picked.filename,
-						mimeType: picked.mimeType ?? undefined
+						localPath: outcome.localPath,
+						filename: outcome.filename,
+						mimeType: outcome.mimeType || undefined
 					});
 					updateUploadItem(uploadId, { percent: 100 });
 					attachedResources = [...attachedResources, res];
@@ -788,12 +958,16 @@
 					clearInterval(ticker);
 					removeUploadItem(uploadId);
 				}
-				return;
 			}
-		} catch {
-			// Fallback to HTML file input on desktop/browser
+		} catch (err) {
+			const outcome = resolveNativePickError(err, true);
+			if (outcome.kind === 'error') {
+				uploadValidationError = outcome.message;
+			}
+			toastState.show(i18n.t('editor.attachmentPickFailed'), 'error');
+		} finally {
+			pickingAttachment = false;
 		}
-		fileInputEl?.click();
 	}
 
 	async function handleFileInputChange(event: Event): Promise<void> {
@@ -1230,11 +1404,12 @@
 		{/if}
 		<button
 			type="button"
+			disabled={pickingAttachment || uploadingCount > 0}
 			aria-label="Attach image or static file"
 			title="Attach file"
 			class="relative {toolbarBtnBase} {attachedResources.length > 0
 				? toolbarBtnActive
-				: toolbarBtnInactive}"
+				: toolbarBtnInactive} disabled:opacity-45 disabled:cursor-not-allowed"
 			onclick={handlePickAttachment}
 		>
 			<Paperclip class="h-4 w-4" aria-hidden="true" />
@@ -1255,7 +1430,7 @@
 		role="tabpanel"
 		class="min-h-[180px] space-y-3 rounded-2xl border border-[var(--xm-divider)] bg-[var(--xm-surface-subtle)] p-4"
 	>
-		{#if !content.trim() && attachedResources.length === 0}
+		{#if !previewContent.trim() && attachedResources.length === 0}
 			<div class="flex min-h-[140px] flex-col items-center justify-center text-center">
 				<Eye class="mb-2 h-6 w-6 xm-text-muted" aria-hidden="true" />
 				<p class="mt-1 max-w-xs text-xs leading-relaxed xm-text-secondary">
@@ -1263,8 +1438,8 @@
 				</p>
 			</div>
 		{:else}
-			{#if content.trim()}
-				<MemoContent {content} canToggleTask={false} />
+			{#if previewContent.trim()}
+				<MemoContent content={previewContent} canToggleTask={false} />
 			{/if}
 			{#if attachedResources.length > 0}
 				<AttachmentGrid resources={attachedResources} previewUrls={localPreviewUrls} />
@@ -1274,8 +1449,7 @@
 {/snippet}
 
 {#if opened}
-	<!-- Outer centering wrapper (Desktop macOS centered sheet; Android <768px .xm-kb-editor-sheet stays viewport-locked) -->
-	<div class="fixed inset-0 z-[60] md:flex md:items-center md:justify-center md:p-6">
+	<div class="fixed inset-0 z-[60]">
 		<div
 			class="xm-kb-editor-backdrop fixed inset-0 bg-black/55 backdrop-blur-[6px]"
 			aria-hidden="true"
@@ -1288,11 +1462,81 @@
 			aria-label={i18n.t(
 				editingMemo ? 'editor.editMemo' : parentMemoId ? 'editor.addComment' : 'editor.newMemo'
 			)}
-			class="xm-kb-editor-sheet relative z-[1] flex w-full flex-col overflow-hidden bg-[var(--xm-bg-base)] md:max-h-[min(84dvh,740px)] md:rounded-2xl md:border md:border-[var(--xm-divider)] md:shadow-2xl {editorTab ===
-			'split'
-				? 'md:max-w-[700px] lg:max-w-[1040px]'
-				: 'md:max-w-[700px]'}"
+			style={desktopDialogStyle}
+			class="xm-kb-editor-sheet relative z-[1] flex w-full flex-col overflow-hidden bg-[var(--xm-bg-base)] md:fixed md:rounded-2xl md:border md:border-[var(--xm-divider)] md:shadow-2xl {isResizing
+				? 'xm-editor-resizing'
+				: ''}"
 		>
+			<!-- Desktop 8-direction window resize handles (hidden on mobile) -->
+			<div
+				class="hidden md:block absolute top-0 right-3 left-3 z-20 h-1.5 cursor-ns-resize touch-none"
+				aria-hidden="true"
+				onpointerdown={(e) => startWindowResize('n', e)}
+				onpointermove={moveWindowResize}
+				onpointerup={endWindowResize}
+				onpointercancel={endWindowResize}
+			></div>
+			<div
+				class="hidden md:block absolute right-3 bottom-0 left-3 z-20 h-1.5 cursor-ns-resize touch-none"
+				aria-hidden="true"
+				onpointerdown={(e) => startWindowResize('s', e)}
+				onpointermove={moveWindowResize}
+				onpointerup={endWindowResize}
+				onpointercancel={endWindowResize}
+			></div>
+			<div
+				class="hidden md:block absolute top-3 right-0 bottom-3 z-20 w-1.5 cursor-ew-resize touch-none"
+				aria-hidden="true"
+				onpointerdown={(e) => startWindowResize('e', e)}
+				onpointermove={moveWindowResize}
+				onpointerup={endWindowResize}
+				onpointercancel={endWindowResize}
+			></div>
+			<div
+				class="hidden md:block absolute top-3 bottom-3 left-0 z-20 w-1.5 cursor-ew-resize touch-none"
+				aria-hidden="true"
+				onpointerdown={(e) => startWindowResize('w', e)}
+				onpointermove={moveWindowResize}
+				onpointerup={endWindowResize}
+				onpointercancel={endWindowResize}
+			></div>
+			<div
+				class="hidden md:block absolute top-0 left-0 z-30 h-3 w-3 cursor-nwse-resize touch-none"
+				aria-hidden="true"
+				onpointerdown={(e) => startWindowResize('nw', e)}
+				onpointermove={moveWindowResize}
+				onpointerup={endWindowResize}
+				onpointercancel={endWindowResize}
+			></div>
+			<div
+				class="hidden md:block absolute top-0 right-0 z-30 h-3 w-3 cursor-nesw-resize touch-none"
+				aria-hidden="true"
+				onpointerdown={(e) => startWindowResize('ne', e)}
+				onpointermove={moveWindowResize}
+				onpointerup={endWindowResize}
+				onpointercancel={endWindowResize}
+			></div>
+			<div
+				class="hidden md:block absolute bottom-0 left-0 z-30 h-3 w-3 cursor-nesw-resize touch-none"
+				aria-hidden="true"
+				onpointerdown={(e) => startWindowResize('sw', e)}
+				onpointermove={moveWindowResize}
+				onpointerup={endWindowResize}
+				onpointercancel={endWindowResize}
+			></div>
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+			<div
+				role="separator"
+				tabindex="0"
+				aria-label={i18n.t('editor.resizeHandle')}
+				aria-valuetext={`${windowBounds.width} × ${windowBounds.height} px`}
+				class="hidden md:block absolute right-0 bottom-0 z-30 h-4 w-4 cursor-nwse-resize touch-none rounded-br-2xl"
+				onpointerdown={(e) => startWindowResize('se', e)}
+				onpointermove={moveWindowResize}
+				onpointerup={endWindowResize}
+				onpointercancel={endWindowResize}
+				onkeydown={handleGripKeydown}
+			></div>
 			<!-- Mobile (<768px): Native iOS Top Navigation Bar (Cancel | Title | Primary Save) -->
 			<div
 				class="flex min-h-[52px] shrink-0 items-center justify-between gap-2 border-b border-[var(--xm-divider)] px-2 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1.5 md:hidden"
@@ -1326,7 +1570,7 @@
 						'preview'
 							? 'bg-[var(--xm-accent-soft)] xm-text-accent'
 							: 'xm-text-secondary active:bg-[var(--xm-surface-subtle)]'}"
-						onclick={() => (editorTab = editorTab === 'preview' ? 'write' : 'preview')}
+						onclick={() => { const next = editorTab === 'preview' ? 'write' : 'preview'; if (next === 'preview') previewContent = content; editorTab = next; }}
 					>
 						{#if editorTab === 'preview'}
 							<PencilLine class="h-4 w-4" aria-hidden="true" />
@@ -1347,7 +1591,11 @@
 
 			<!-- Desktop (md+): Clean macOS Sheet Header + Mode Switcher + Single-Row Toolbar -->
 			<div class="hidden shrink-0 space-y-2.5 border-b border-[var(--xm-divider)] px-4 py-3 md:block">
-				<div class="flex items-center justify-between gap-3">
+				<!-- svelte-ignore a11y_no_static_element_interactions -->
+				<div
+					class="flex items-center justify-between gap-3 select-none"
+					ondblclick={toggleMaximizeWindow}
+				>
 					<h2 class="text-sm font-semibold xm-text-primary">
 						{i18n.t(
 							editingMemo
@@ -1362,17 +1610,17 @@
 					<div
 						role="tablist"
 						aria-label="Editor view mode"
-						class="inline-flex items-center gap-0.5 rounded-xl border border-[var(--xm-divider)] bg-[var(--xm-surface-subtle)] p-0.5"
+						class="xm-segment-track inline-flex items-center gap-0.5 rounded-xl p-0.5"
 					>
 						<button
 							type="button"
 							role="tab"
 							aria-selected={editorTab === 'write'}
 							aria-controls="memo-editor-write-panel"
-							class="inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors cursor-pointer {editorTab ===
+							class="xm-segment-btn inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors cursor-pointer {editorTab ===
 							'write'
-								? 'bg-[var(--xm-bg-base)] xm-text-primary shadow-sm'
-								: 'xm-text-secondary hover:text-[var(--xm-text-primary)]'}"
+								? 'xm-segment-btn-active'
+								: ''}"
 							onclick={() => (editorTab = 'write')}
 						>
 							<PencilLine class="h-3.5 w-3.5" aria-hidden="true" />
@@ -1383,11 +1631,14 @@
 							role="tab"
 							aria-selected={editorTab === 'split'}
 							aria-controls="memo-editor-write-panel"
-							class="hidden h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors cursor-pointer lg:inline-flex {editorTab ===
+							class="xm-segment-btn hidden h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors cursor-pointer lg:inline-flex {editorTab ===
 							'split'
-								? 'bg-[var(--xm-bg-base)] xm-text-primary shadow-sm'
-								: 'xm-text-secondary hover:text-[var(--xm-text-primary)]'}"
-							onclick={() => (editorTab = 'split')}
+								? 'xm-segment-btn-active'
+								: ''}"
+							onclick={() => {
+								previewContent = content;
+								editorTab = 'split';
+							}}
 						>
 							<Columns2 class="h-3.5 w-3.5" aria-hidden="true" />
 							<span>{i18n.t('editor.split')}</span>
@@ -1397,26 +1648,48 @@
 							role="tab"
 							aria-selected={editorTab === 'preview'}
 							aria-controls="memo-editor-preview-panel"
-							class="inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors cursor-pointer {editorTab ===
+							class="xm-segment-btn inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors cursor-pointer {editorTab ===
 							'preview'
-								? 'bg-[var(--xm-bg-base)] xm-text-primary shadow-sm'
-								: 'xm-text-secondary hover:text-[var(--xm-text-primary)]'}"
-							onclick={() => (editorTab = 'preview')}
+								? 'xm-segment-btn-active'
+								: ''}"
+							onclick={() => {
+								previewContent = content;
+								editorTab = 'preview';
+							}}
 						>
 							<Eye class="h-3.5 w-3.5" aria-hidden="true" />
 							<span>{i18n.t('editor.preview')}</span>
 						</button>
 					</div>
 
-					<button
-						type="button"
-						aria-label={i18n.t('common.close')}
-						title={`${i18n.t('common.close')} (Esc)`}
-						class="flex h-8 w-8 items-center justify-center rounded-full xm-text-secondary transition-colors hover:bg-[var(--xm-surface-subtle)] hover:text-[var(--xm-text-primary)] cursor-pointer"
-						onclick={requestClose}
-					>
-						<X class="h-4 w-4" aria-hidden="true" />
-					</button>
+					<div class="flex items-center gap-1">
+						<button
+							type="button"
+							aria-label={windowBounds.maximized
+								? i18n.t('editor.restoreSize')
+								: i18n.t('editor.maximize')}
+							title={windowBounds.maximized
+								? i18n.t('editor.restoreSize')
+								: i18n.t('editor.maximize')}
+							class="flex h-8 w-8 items-center justify-center rounded-full xm-text-secondary transition-colors hover:bg-[var(--xm-surface-subtle)] hover:text-[var(--xm-text-primary)] cursor-pointer"
+							onclick={toggleMaximizeWindow}
+						>
+							{#if windowBounds.maximized}
+								<Minimize2 class="h-4 w-4" aria-hidden="true" />
+							{:else}
+								<Maximize2 class="h-4 w-4" aria-hidden="true" />
+							{/if}
+						</button>
+						<button
+							type="button"
+							aria-label={i18n.t('common.close')}
+							title={`${i18n.t('common.close')} (Esc)`}
+							class="flex h-8 w-8 items-center justify-center rounded-full xm-text-secondary transition-colors hover:bg-[var(--xm-surface-subtle)] hover:text-[var(--xm-text-primary)] cursor-pointer"
+							onclick={requestClose}
+						>
+							<X class="h-4 w-4" aria-hidden="true" />
+						</button>
+					</div>
 				</div>
 
 				{#if editorTab !== 'preview'}
@@ -1506,13 +1779,18 @@
 									onkeyup={syncSelection}
 									onpaste={handlePaste}
 									placeholder={i18n.t('editor.placeholder')}
-									class="min-h-[180px] w-full flex-1 resize-none border-0 bg-transparent p-0 text-[16px] leading-relaxed xm-text-primary placeholder:text-[var(--xm-text-muted)] focus:outline-none md:min-h-[240px] md:rounded-xl md:border md:border-[var(--xm-divider)] md:bg-[var(--xm-surface-subtle)] md:p-3.5 md:text-[14px] md:focus:border-[var(--xm-accent)]"
+									class="xm-editor-textarea min-h-[180px] w-full flex-1 resize-none border-0 bg-transparent px-4 py-3 xm-text-primary placeholder:text-[var(--xm-text-muted)] md:min-h-[240px] md:rounded-xl md:border md:border-[var(--xm-divider)] md:bg-[var(--xm-surface-subtle)]/35 md:px-4 md:py-3.5"
 								></textarea>
 								<div
-									class="mt-1.5 flex items-center justify-between px-0.5 text-[11px] xm-text-muted tabular-nums"
+									class="mt-1.5 flex items-center justify-between gap-2 px-0.5 text-[11px] xm-text-muted tabular-nums"
 								>
 									<span class="truncate">{i18n.t('editor.hint')}</span>
-									<span class="shrink-0">{i18n.t('editor.chars', { count: charCount })}</span>
+									<span class="shrink-0">
+										{#if lineCount > 1}
+											{i18n.t('editor.lines', { count: lineCount })} ·
+										{/if}
+										{i18n.t('editor.chars', { count: charCount })}
+									</span>
 								</div>
 							</div>
 
@@ -1582,85 +1860,16 @@
 
 							<!-- Collapsible Official Memos Location Picker -->
 							{#if !isCommentMode && locationPickerOpened}
-								<div
-									class="space-y-2.5 rounded-2xl border border-[var(--xm-divider)] bg-[var(--xm-surface-subtle)] p-3"
-								>
-									<div class="flex items-center justify-between gap-2">
-										<span class="flex items-center gap-1.5 text-xs font-semibold xm-text-primary">
-											<MapPin class="h-3.5 w-3.5 xm-text-accent" aria-hidden="true" />
-											{i18n.t('editor.addLocation')}
-										</span>
-										<div class="flex items-center gap-1.5">
-											<button
-												type="button"
-												disabled={locatingGps}
-												class="inline-flex h-8 items-center gap-1 rounded-full bg-[var(--xm-accent-soft)] px-2.5 text-[11px] font-semibold xm-text-accent disabled:opacity-50"
-												onclick={detectCurrentLocation}
-											>
-												<LocateFixed class="h-3 w-3" aria-hidden="true" />
-												<span>{i18n.t('map.useGps')}</span>
-											</button>
-											{#if parsedLocation || locationLabel}
-												<button
-													type="button"
-													class="inline-flex h-8 items-center rounded-full px-2 text-[11px] font-medium xm-text-danger hover:bg-[var(--xm-danger-soft)]"
-													onclick={clearLocation}
-												>
-													{i18n.t('editor.removeLocation')}
-												</button>
-											{/if}
-										</div>
-									</div>
-
-									<div class="h-40 w-full">
-										{#await import('#lib/components/map/OsmMapCanvas.svelte') then { default: OsmMapCanvas }}
-											<OsmMapCanvas
-												pickerMode
-												compact
-												droppedPin={parsedLocation}
-												onDropPin={(lat, lng) => {
-													locationLat = lat.toFixed(6);
-													locationLng = lng.toFixed(6);
-													if (autoFilledLocationLabel || isCoordinateOnlyLabel(locationLabel)) {
-														locationLabel = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
-													}
-													void resolveLocationLabel(lat, lng);
-												}}
-											/>
-										{/await}
-									</div>
-
-									<input
-										type="text"
-										bind:value={locationLabel}
-										oninput={() => (autoFilledLocationLabel = false)}
-										placeholder={resolvingPlace
-											? i18n.t('map.resolvingPlace')
-											: i18n.t('editor.locationPlaceholder')}
-										class="xm-input !py-1.5 !text-xs"
+								{#await import('#lib/components/map/MemoLocationPicker.svelte') then { default: MemoLocationPicker }}
+									<MemoLocationPicker
+										bind:latitude={locationLat}
+										bind:longitude={locationLng}
+										bind:placeholder={locationLabel}
+										{parsedLocation}
+										onDone={() => (locationPickerOpened = false)}
+										onClear={clearLocation}
 									/>
-
-									<div class="grid grid-cols-2 gap-2">
-										<input
-											type="number"
-											step="any"
-											min="-90"
-											max="90"
-											bind:value={locationLat}
-											placeholder="Latitude (-90..90)"
-											class="xm-input !py-1.5 !text-xs tabular-nums"
-										/>
-										<input
-											type="number"
-											step="any"
-											min="-180"
-											max="180"
-											bind:value={locationLng}
-											placeholder="Longitude (-180..180)"
-											class="xm-input !py-1.5 !text-xs tabular-nums"
-										/>
-									</div>
-								</div>
+								{/await}
 							{/if}
 						</div>
 
@@ -1739,7 +1948,7 @@
 						class="flex items-center justify-between gap-2 border-b border-[var(--xm-divider)] px-3 py-1.5"
 					>
 						<div
-							class="inline-flex items-center gap-0.5 rounded-full border border-[var(--xm-divider)] bg-[var(--xm-surface-subtle)] p-0.5"
+							class="xm-segment-track inline-flex items-center gap-0.5 rounded-full p-0.5"
 							role="radiogroup"
 							aria-label="Visibility"
 						>
@@ -1748,19 +1957,28 @@
 									type="button"
 									role="radio"
 									aria-checked={visibility === vis}
-									class="rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors {visibility ===
+									class="xm-segment-btn inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors {visibility ===
 									vis
-										? 'bg-[var(--xm-bg-base)] xm-text-primary shadow-xs'
-										: 'xm-text-secondary'}"
+										? 'xm-segment-btn-active'
+										: ''}"
 									onclick={() => (visibility = vis as MemoVisibility)}
 								>
-									{i18n.t(
-										vis === 'PRIVATE'
-											? 'visibility.private'
-											: vis === 'PROTECTED'
-												? 'visibility.protected'
-												: 'visibility.public'
-									)}
+									{#if vis === 'PRIVATE'}
+										<Lock class="h-3 w-3 shrink-0" aria-hidden="true" />
+									{:else if vis === 'PROTECTED'}
+										<Users class="h-3 w-3 shrink-0" aria-hidden="true" />
+									{:else}
+										<Globe class="h-3 w-3 shrink-0" aria-hidden="true" />
+									{/if}
+									<span>
+										{i18n.t(
+											vis === 'PRIVATE'
+												? 'visibility.private'
+												: vis === 'PROTECTED'
+													? 'visibility.protected'
+													: 'visibility.public'
+										)}
+									</span>
 								</button>
 							{/each}
 						</div>
@@ -1803,7 +2021,7 @@
 				<div class="flex min-w-0 items-center gap-2">
 					{#if !isCommentMode}
 						<div
-							class="inline-flex items-center gap-0.5 rounded-full border border-[var(--xm-divider)] bg-[var(--xm-surface-subtle)] p-0.5"
+							class="xm-segment-track inline-flex items-center gap-0.5 rounded-full p-0.5"
 							role="radiogroup"
 							aria-label="Visibility"
 						>
@@ -1812,19 +2030,28 @@
 									type="button"
 									role="radio"
 									aria-checked={visibility === vis}
-									class="rounded-full px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer {visibility ===
+									class="xm-segment-btn inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer {visibility ===
 									vis
-										? 'bg-[var(--xm-bg-base)] xm-text-primary shadow-xs'
-										: 'xm-text-secondary hover:text-[var(--xm-text-primary)]'}"
+										? 'xm-segment-btn-active'
+										: ''}"
 									onclick={() => (visibility = vis as MemoVisibility)}
 								>
-									{i18n.t(
-										vis === 'PRIVATE'
-											? 'visibility.private'
-											: vis === 'PROTECTED'
-												? 'visibility.protected'
-												: 'visibility.public'
-									)}
+									{#if vis === 'PRIVATE'}
+										<Lock class="h-3 w-3 shrink-0" aria-hidden="true" />
+									{:else if vis === 'PROTECTED'}
+										<Users class="h-3 w-3 shrink-0" aria-hidden="true" />
+									{:else}
+										<Globe class="h-3 w-3 shrink-0" aria-hidden="true" />
+									{/if}
+									<span>
+										{i18n.t(
+											vis === 'PRIVATE'
+												? 'visibility.private'
+												: vis === 'PROTECTED'
+													? 'visibility.protected'
+													: 'visibility.public'
+										)}
+									</span>
 								</button>
 							{/each}
 						</div>

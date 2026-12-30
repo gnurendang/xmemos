@@ -806,20 +806,28 @@ export function detectActiveFormats(content: string, start: number, end: number)
 	const relEnd = Math.min(currentLine.length, range.end - lineStart);
 	const sameLine = range.end <= lineEndRaw;
 
-	const selected = content.slice(range.start, range.end);
+	let bold = false;
+	let italic = false;
+	let strikethrough = false;
+	let code = false;
 
-	let bold = hasOuterMarker(content, range.start, range.end, '**') || hasInnerMarker(selected, '**');
-	let italic = hasOuterMarker(content, range.start, range.end, '*') || hasInnerMarker(selected, '*');
-	let strikethrough =
-		hasOuterMarker(content, range.start, range.end, '~~') || hasInnerMarker(selected, '~~');
-	let code = hasOuterMarker(content, range.start, range.end, '`') || hasInnerMarker(selected, '`');
+	// Skip expensive inline scans on huge selections or ultra-long single lines.
+	if (range.end - range.start <= 2048 && currentLine.length <= 4096) {
+		const selected = content.slice(range.start, range.end);
+		bold = hasOuterMarker(content, range.start, range.end, '**') || hasInnerMarker(selected, '**');
+		italic = hasOuterMarker(content, range.start, range.end, '*') || hasInnerMarker(selected, '*');
+		strikethrough =
+			hasOuterMarker(content, range.start, range.end, '~~') || hasInnerMarker(selected, '~~');
+		code = hasOuterMarker(content, range.start, range.end, '`') || hasInnerMarker(selected, '`');
 
-	if (sameLine) {
-		const asteriskFormats = findEnclosingAsteriskFormats(currentLine, relStart, relEnd);
-		bold = bold || asteriskFormats.bold;
-		italic = italic || asteriskFormats.italic;
-		strikethrough = strikethrough || isInsidePairedMarkerOnLine(currentLine, relStart, relEnd, '~~');
-		code = code || isInsidePairedMarkerOnLine(currentLine, relStart, relEnd, '`');
+		if (sameLine) {
+			const asteriskFormats = findEnclosingAsteriskFormats(currentLine, relStart, relEnd);
+			bold = bold || asteriskFormats.bold;
+			italic = italic || asteriskFormats.italic;
+			strikethrough =
+				strikethrough || isInsidePairedMarkerOnLine(currentLine, relStart, relEnd, '~~');
+			code = code || isInsidePairedMarkerOnLine(currentLine, relStart, relEnd, '`');
+		}
 	}
 
 	const checklist = hasPrefixKind(parts.body, 'checklist');
@@ -849,16 +857,30 @@ function selectionsEqual(a: EditorSelection, b: EditorSelection): boolean {
 	return a.content === b.content && a.start === b.start && a.end === b.end;
 }
 
+const DEFAULT_HISTORY_MAX_TOTAL_CHARS = 4_000_000;
+const MIN_HISTORY_ENTRIES = 5;
+
 export class EditorHistory {
 	private stack: EditorSelection[];
 	private index: number;
 	private readonly maxSize: number;
+	private readonly maxTotalChars: number;
+	private totalChars: number;
 
-	constructor(initial: EditorSelection, maxSize = DEFAULT_HISTORY_MAX_SIZE) {
+	constructor(
+		initial: EditorSelection,
+		maxSize = DEFAULT_HISTORY_MAX_SIZE,
+		maxTotalChars = DEFAULT_HISTORY_MAX_TOTAL_CHARS
+	) {
 		this.maxSize =
 			Number.isFinite(maxSize) && maxSize >= 1 ? Math.trunc(maxSize) : DEFAULT_HISTORY_MAX_SIZE;
+		this.maxTotalChars =
+			Number.isFinite(maxTotalChars) && maxTotalChars >= 1024
+				? Math.trunc(maxTotalChars)
+				: DEFAULT_HISTORY_MAX_TOTAL_CHARS;
 		this.stack = [cloneSelection(initial)];
 		this.index = 0;
+		this.totalChars = initial.content.length;
 	}
 
 	push(state: EditorSelection): void {
@@ -867,11 +889,22 @@ export class EditorHistory {
 			return;
 		}
 		if (this.index < this.stack.length - 1) {
+			for (let i = this.index + 1; i < this.stack.length; i += 1) {
+				this.totalChars -= this.stack[i]?.content.length ?? 0;
+			}
 			this.stack = this.stack.slice(0, this.index + 1);
 		}
 		this.stack.push(cloneSelection(state));
-		if (this.stack.length > this.maxSize) {
-			this.stack.shift();
+		this.totalChars += state.content.length;
+		const minKeep = Math.min(MIN_HISTORY_ENTRIES, this.maxSize);
+		while (
+			this.stack.length > this.maxSize ||
+			(this.stack.length > minKeep && this.totalChars > this.maxTotalChars)
+		) {
+			const removed = this.stack.shift();
+			if (removed) {
+				this.totalChars -= removed.content.length;
+			}
 		}
 		this.index = this.stack.length - 1;
 	}
@@ -897,6 +930,7 @@ export class EditorHistory {
 	reset(initial: EditorSelection): void {
 		this.stack = [cloneSelection(initial)];
 		this.index = 0;
+		this.totalChars = initial.content.length;
 	}
 
 	get canUndo(): boolean {

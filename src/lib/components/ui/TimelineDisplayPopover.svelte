@@ -106,10 +106,10 @@
 		style={popoverStyle}
 		class="glass-elevated fixed z-[80] space-y-3.5 rounded-2xl border border-[var(--xm-divider)] p-3.5 shadow-2xl"
 	>
-		<!-- Layout Columns: Mobile supports clean 1-Column List & 2-Column Grid; Tablet/Desktop adds 3 & Auto -->
+		<!-- Layout columns: 1/2 on mobile, 3/Auto added on tablet/desktop -->
 		<div class="space-y-1.5">
 			<div
-				class="grid grid-cols-2 gap-1 rounded-xl bg-[var(--xm-surface-subtle)] p-1 md:grid-cols-4"
+				class="xm-segment-track grid grid-cols-2 gap-1 rounded-xl p-1 md:grid-cols-4"
 				role="radiogroup"
 				aria-label={i18n.t('feed.layoutLabel')}
 			>
@@ -123,9 +123,9 @@
 						type="button"
 						role="radio"
 						aria-checked={active}
-						class="{desktopOnly ? 'hidden md:inline-flex' : 'inline-flex'} h-8 items-center justify-center gap-1 rounded-lg px-1.5 text-[11px] font-semibold transition-all cursor-pointer {active
-							? 'bg-white text-[var(--xm-accent)] shadow-sm dark:bg-[#2c2c2e] dark:text-white'
-							: 'xm-text-secondary hover:text-[var(--xm-text-primary)]'}"
+						class="{desktopOnly ? 'hidden md:inline-flex' : 'inline-flex'} xm-segment-btn h-8 cursor-pointer items-center justify-center gap-1 rounded-lg px-1.5 text-[11px] font-semibold transition-all {active
+							? 'xm-segment-btn-active'
+							: ''}"
 						onclick={() => feedDisplayState.setLayout(opt.id)}
 					>
 						<IconComp class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -135,7 +135,7 @@
 			</div>
 		</div>
 
-		<!-- Order by & Direction (available on all screen sizes) -->
+		<!-- Order by and sort direction -->
 		<div class="space-y-2.5">
 			<div class="flex items-center justify-between gap-2">
 				<label for="xm-root-order-by" class="text-xs font-medium xm-text-secondary">
@@ -172,7 +172,7 @@
 			</div>
 		</div>
 
-		<!-- Full Width Toggle: Tablet & Desktop only -->
+		<!-- Full width toggle on tablet and desktop -->
 		<div
 			class="hidden items-center justify-between gap-3 border-t border-[var(--xm-divider)] pt-3 md:flex"
 		>

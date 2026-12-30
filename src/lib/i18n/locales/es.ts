@@ -186,6 +186,10 @@ export const es: Record<TranslationKey, string> = {
 	'editor.discardTitle': '¿Descartar cambios sin guardar?',
 	'editor.discardConfirm': 'Descartar',
 	'editor.keepEditing': 'Seguir editando',
+	'editor.maximize': 'Maximizar editor',
+	'editor.restoreSize': 'Restaurar tamaño del editor',
+	'editor.resizeHandle': 'Redimensionar ventana del editor',
+	'editor.lines': '{count} líneas',
 
 	// Explore
 	'explore.title': 'Explorar',
@@ -266,8 +270,20 @@ export const es: Record<TranslationKey, string> = {
 	'map.zoomIn': 'Acercar',
 	'map.zoomOut': 'Alejar',
 	'map.showAll': 'Mostrar todos',
+	'editor.attachmentPickFailed': 'No se pudo abrir el selector de archivos',
 	'map.useGps': 'Mi GPS',
 	'map.gpsUnavailable': 'GPS no disponible; toca el mapa o introduce coordenadas manualmente',
+	'map.searchPlaceholder': 'Buscar lugar o dirección...',
+	'map.searching': 'Buscando...',
+	'map.noSearchResults': 'No se encontraron lugares',
+	'map.dataSaver': 'Ahorro de datos',
+	'map.dataSaverActive': 'Modo ahorro de datos activo (vector offline)',
+	'map.locateMe': 'Mi ubicación',
+	'map.done': 'Listo',
+	'map.invalidCoords': 'La latitud debe ser de -90 a 90 y la longitud de -180 a 180',
+	'map.latitudeLabel': 'Latitud',
+	'map.longitudeLabel': 'Longitud',
+	'map.placeNameLabel': 'Nombre del lugar',
 
 	// Tags
 	'tags.title': 'Etiquetas',
@@ -294,7 +310,7 @@ export const es: Record<TranslationKey, string> = {
 	'resources.orphanSubtitleFound': '{count} {label} sin enlazar • {size}',
 	'resources.orphanSubtitleEmpty': 'Buscar adjuntos sin nota y archivos sin usar',
 	'resources.scanning': 'Escaneando...',
-	'resources.storageClean': 'El almacenamiento ya está limpio — no hay archivos huérfanos',
+	'resources.storageClean': 'El almacenamiento ya está limpio - no hay archivos huérfanos',
 	'resources.cleanDialogTitle': '¿Limpiar archivos huérfanos?',
 	'resources.cleanDialogMsg': '¿Eliminar los adjuntos que ya no pertenecen a ninguna nota y los archivos sin referencia del almacenamiento local?',
 	'resources.unlinkedAttachments': 'Adjuntos sin enlazar',
@@ -432,7 +448,7 @@ export const es: Record<TranslationKey, string> = {
 	'account.saveProfile': 'Guardar perfil',
 	'account.profileUpdated': 'Perfil actualizado',
 	'account.lockTitle': 'Bloqueo local (Solo en este dispositivo)',
-	'account.lockDesc': 'Se guarda solo en xmemos_local.db — nunca se exporta a memos_prod.db.',
+	'account.lockDesc': 'Se guarda solo en xmemos_local.db - nunca se exporta a memos_prod.db.',
 	'account.pinLabel': 'PIN de 6 dígitos',
 	'account.pinPlaceholder': 'Definir nuevo PIN de 6 dígitos',
 	'account.confirmPin': 'Confirmar PIN de 6 dígitos',
@@ -526,7 +542,7 @@ export const es: Record<TranslationKey, string> = {
 	'backup.loadMore': 'Cargar más historial',
 	'backup.confirmRestoreTitle': 'Confirmar restauración atómica',
 	'backup.restored': 'Restauradas {memos} notas y {files} archivos',
-	'backup.exportCancelled': 'Exportación cancelada — no se guardó ningún archivo duplicado.',
+	'backup.exportCancelled': 'Exportación cancelada - no se guardó ningún archivo duplicado.',
 
 	// About & Error
 	'about.tagline': 'Captura de conocimiento y microblogging 100% sin conexión y privado',

@@ -195,3 +195,33 @@ describe('EditorHistory', () => {
 		expect(h.redo()).toEqual({ content: 'ab', start: 2, end: 2 });
 	});
 });
+
+describe('10,000-line editor performance & bounded history', () => {
+	it('runs detectActiveFormats on a 10,000-line document in under 20ms', () => {
+		const lines = Array.from({ length: 10_000 }, (_, i) => `- [ ] Task item number ${i + 1}`);
+		const bigDoc = lines.join('\n');
+		const midOffset = Math.floor(bigDoc.length / 2);
+
+		const t0 = performance.now();
+		const active = detectActiveFormats(bigDoc, midOffset, midOffset);
+		const elapsed = performance.now() - t0;
+
+		expect(active.checklist).toBe(true);
+		expect(elapsed).toBeLessThan(20);
+	});
+
+	it('evicts old EditorHistory snapshots under 4MB byte budget while keeping at least 5 entries', () => {
+		const chunk = 'a'.repeat(500_000);
+		const history = new EditorHistory({ content: chunk, start: 0, end: 0 }, 100);
+		for (let i = 1; i <= 20; i += 1) {
+			history.push({ content: `${chunk}${i}`, start: i, end: i });
+		}
+		let undoSteps = 0;
+		while (history.undo() !== null) {
+			undoSteps += 1;
+		}
+		// Kept <= 8 entries (~4MB) and >= 4 undo steps (5 total entries)
+		expect(undoSteps).toBeGreaterThanOrEqual(4);
+		expect(undoSteps).toBeLessThan(10);
+	});
+});

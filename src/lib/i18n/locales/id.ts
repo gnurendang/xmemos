@@ -186,6 +186,10 @@ export const id: Record<TranslationKey, string> = {
 	'editor.discardTitle': 'Buang perubahan belum tersimpan?',
 	'editor.discardConfirm': 'Buang',
 	'editor.keepEditing': 'Lanjut Menulis',
+	'editor.maximize': 'Perbesar editor',
+	'editor.restoreSize': 'Pulihkan ukuran editor',
+	'editor.resizeHandle': 'Ubah ukuran jendela editor',
+	'editor.lines': '{count} baris',
 
 	// Explore
 	'explore.title': 'Jelajah',
@@ -266,8 +270,20 @@ export const id: Record<TranslationKey, string> = {
 	'map.zoomIn': 'Perbesar',
 	'map.zoomOut': 'Perkecil',
 	'map.showAll': 'Tampilkan semua',
+	'editor.attachmentPickFailed': 'Gagal membuka pemilih file',
 	'map.useGps': 'GPS Saya',
 	'map.gpsUnavailable': 'Akses GPS tidak tersedia; ketuk peta atau masukkan koordinat manual',
+	'map.searchPlaceholder': 'Cari tempat atau alamat...',
+	'map.searching': 'Mencari...',
+	'map.noSearchResults': 'Tempat tidak ditemukan',
+	'map.dataSaver': 'Hemat data',
+	'map.dataSaverActive': 'Mode hemat data aktif (peta vektor offline)',
+	'map.locateMe': 'Lokasi saya',
+	'map.done': 'Selesai',
+	'map.invalidCoords': 'Lintang harus -90 hingga 90 dan bujur -180 hingga 180',
+	'map.latitudeLabel': 'Lintang',
+	'map.longitudeLabel': 'Bujur',
+	'map.placeNameLabel': 'Nama tempat',
 
 	// Tags
 	'tags.title': 'Tag',
@@ -294,7 +310,7 @@ export const id: Record<TranslationKey, string> = {
 	'resources.orphanSubtitleFound': '{count} {label} tak tertaut • {size}',
 	'resources.orphanSubtitleEmpty': 'Pindai lampiran tanpa memo dan berkas tak terpakai',
 	'resources.scanning': 'Memindai...',
-	'resources.storageClean': 'Penyimpanan sudah bersih — tidak ada berkas orphan',
+	'resources.storageClean': 'Penyimpanan sudah bersih - tidak ada berkas orphan',
 	'resources.cleanDialogTitle': 'Bersihkan Berkas Orphan?',
 	'resources.cleanDialogMsg': 'Hapus lampiran yang tidak lagi terhubung ke memo mana pun serta berkas tak terpakai dari penyimpanan lokal?',
 	'resources.unlinkedAttachments': 'Lampiran Tak Tertaut',
@@ -431,7 +447,7 @@ export const id: Record<TranslationKey, string> = {
 	'account.saveProfile': 'Simpan Profil',
 	'account.profileUpdated': 'Profil akun diperbarui',
 	'account.lockTitle': 'Kunci Aplikasi Lokal (Khusus Perangkat)',
-	'account.lockDesc': 'Disimpan khusus di xmemos_local.db — tidak pernah ikut diekspor ke memos_prod.db.',
+	'account.lockDesc': 'Disimpan khusus di xmemos_local.db - tidak pernah ikut diekspor ke memos_prod.db.',
 	'account.pinLabel': 'PIN 6 Digit',
 	'account.pinPlaceholder': 'Atur PIN 6 digit baru',
 	'account.confirmPin': 'Konfirmasi PIN 6 Digit',
@@ -525,7 +541,7 @@ export const id: Record<TranslationKey, string> = {
 	'backup.loadMore': 'Muat riwayat lainnya',
 	'backup.confirmRestoreTitle': 'Konfirmasi Pemulihan Atomik',
 	'backup.restored': 'Memulihkan {memos} memo & {files} berkas media',
-	'backup.exportCancelled': 'Ekspor cadangan dibatalkan — tidak ada berkas duplikat yang disimpan.',
+	'backup.exportCancelled': 'Ekspor cadangan dibatalkan - tidak ada berkas duplikat yang disimpan.',
 
 	// About & Error
 	'about.title': 'Tentang',

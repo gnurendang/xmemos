@@ -1,13 +1,13 @@
 # Xmemos
 
-[![Version](https://img.shields.io/badge/Version-1.0.4-0A84FF)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.0.13-0A84FF)](CHANGELOG.md)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 [![FOSS: 100% GMS-Free](https://img.shields.io/badge/GMS--Free-100%25_FOSS-1976D2?logo=fdroid&logoColor=white)](docs/FDROID.md)
 [![Offline-First](https://img.shields.io/badge/Offline--First-100%25_Local-047857)](docs/ARCHITECTURE.md)
 [![Reproducible Builds](https://img.shields.io/badge/Reproducible_Builds-SLSA_Provenance-0A84FF?logo=githubactions&logoColor=white)](docs/REPRODUCIBLE_BUILDS.md)
 
 [![Android](https://img.shields.io/badge/Android-API_24%E2%80%9336-3DDC84?logo=android&logoColor=white)](#release-packages)
-[![GNU/Linux](https://img.shields.io/badge/GNU%2FLinux-AppImage_%7C_Flatpak-FCC624?logo=linux&logoColor=black)](#release-packages)
+[![GNU/Linux](https://img.shields.io/badge/GNU%2FLinux-AppImage_%7C_.deb_%7C_Flatpak-FCC624?logo=linux&logoColor=black)](#release-packages)
 [![Windows](https://img.shields.io/badge/Windows-10%2F11_x64-0078D4?logo=windows&logoColor=white)](#release-packages)
 [![macOS](https://img.shields.io/badge/macOS-12%2B_arm64_%7C_x64-000000?logo=apple&logoColor=white)](#release-packages)
 
@@ -28,6 +28,7 @@
 | :--- | :--- | :--- |
 | **Android** (API 24–36) | `.apk` (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `universal`) | Deterministic v2/v3 signed, 100% GMS-free, F-Droid ready |
 | **GNU/Linux (AppImage)** | `.AppImage` (`x86_64`, `aarch64`) | Ubuntu 22.04 (`glibc 2.35`), stripped & lean |
+| **GNU/Linux (Debian/Ubuntu/Devuan)** | `.deb` (`x86_64`, `aarch64`) | Native Ubuntu 24.04 package; official upstream `extra-data` source for [FlatPark](docs/FLATPARK.md) |
 | **GNU/Linux (Flatpak)** | `.flatpak` (`x86_64`, `aarch64`) | GNOME 51 sandbox, portal dialogs, CSP-scoped OSM |
 | **Windows 10/11 (Installer)** | `-setup.exe` (`x64`) | Offline NSIS LZMA installer using OS WebView2 Runtime |
 | **Windows 10/11 (Portable)** | `-portable.zip` (`x64`) | Extract & run `Xmemos.exe`; self-contained `./data/` via `portable.flag` |
@@ -70,6 +71,7 @@ gh workflow run release.yml \
 - [Database Compatibility](docs/DATABASE_COMPATIBILITY.md)
 - [Development Setup](docs/DEVELOPMENT.md)
 - [F-Droid & FOSS Guide](docs/FDROID.md)
+- [FlatPark Publishing Guide](docs/FLATPARK.md)
 - [Reproducible Builds](docs/REPRODUCIBLE_BUILDS.md)
 - [Security Policy](SECURITY.md) | [Contributing](CONTRIBUTING.md) | [Changelog](CHANGELOG.md)
 

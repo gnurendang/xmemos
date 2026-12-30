@@ -2,11 +2,15 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Keep Xmemos Android Tauri plugin classes, @Command/@InvokeArg methods, and AppWidgetProvider intact under R8.
 
--keep class org.xmemos.storage.** { *; }
--keepclassmembers class org.xmemos.storage.** { *; }
+-keep class app.tauri.** { *; }
+-keep class org.xmemos.storage.XmemosStoragePlugin { *; }
+-keep class org.xmemos.storage.XmemosStoragePlugin$** { *; }
+-keep class org.xmemos.storage.XmemosEarlyStartupProvider { *; }
+-keep class org.xmemos.storage.XmemosMemoWidgetProvider { *; }
+-keep class org.xmemos.storage.XmemosMemoWidgetProvider$** { *; }
+-keep @app.tauri.annotation.InvokeArg class org.xmemos.** { *; }
+-keep @app.tauri.annotation.TauriPlugin class org.xmemos.** { *; }
 -keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod
--keep @app.tauri.annotation.TauriPlugin class * { *; }
--keep @app.tauri.annotation.InvokeArg class * { *; }
 -keepclassmembers class * {
     @app.tauri.annotation.Command <methods>;
 }

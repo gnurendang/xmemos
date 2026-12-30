@@ -21,9 +21,17 @@ import type * as LeafletNS from 'leaflet';
 
 export const OSM_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 export const OSM_TILE_CACHE_NAME = 'xmemos-osm-tiles-v1';
-// 1x1 transparent PNG so uncached/offline OSM tiles reveal the 60fps offline vector world map underneath
+const DEFAULT_MAX_CACHED_TILES = 400;
+const PRUNE_INTERVAL_PUTS = 25;
+
+// 1x1 transparent GIF so uncached/offline OSM tiles reveal the 60fps offline vector world map underneath
 const TRANSPARENT_TILE_DATA_URL =
 	'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
+export interface OsmTileLayerOptions {
+	offlineOnly?: boolean;
+	maxCachedTiles?: number;
+}
 
 /**
  * Dynamically imports Leaflet + its stylesheet and safely unwraps ESM/CJS default exports.
@@ -52,18 +60,61 @@ export function createOfflineFallbackDataUrl(isDark: boolean): string {
 }
 
 /**
- * Creates an Android WebView-safe, offline-first OpenStreetMap TileLayer:
- * 1. Serves instantly from Cache API (`xmemos-osm-tiles-v1`) when available.
- * 2. Fetches online tiles with CORS and persists them to Cache API for offline reuse.
- * 3. Falls back to direct `<img>` loading if Cache API is unavailable or CORS fetch is rejected
- *    (critical on Android WebView `http://tauri.localhost` where `caches` or CORS may vary).
- * 4. Renders a legible SVG coordinate grid only when both cache and live image loading fail.
+ * Evicts the oldest Cache API entries when the tile cache exceeds `maxEntries`.
+ */
+export async function pruneTileCache(
+	cache: Cache,
+	maxEntries = DEFAULT_MAX_CACHED_TILES
+): Promise<number> {
+	const cap = Math.max(0, Math.floor(maxEntries));
+	const keys = await cache.keys();
+	const excess = keys.length - cap;
+	if (excess <= 0) return 0;
+
+	let evicted = 0;
+	for (let i = 0; i < excess; i++) {
+		const req = keys[i];
+		if (!req) continue;
+		try {
+			const deleted = await cache.delete(req);
+			if (deleted) evicted += 1;
+		} catch {
+			// Ignore individual entry deletion errors
+		}
+	}
+	return evicted;
+}
+
+function keyForCoords(coords: LeafletNS.Coords): string {
+	return `${coords.z}:${coords.x}:${coords.y}`;
+}
+
+function isAbortError(err: unknown): boolean {
+	return (
+		(err instanceof DOMException && err.name === 'AbortError') ||
+		(typeof err === 'object' &&
+			err !== null &&
+			'name' in err &&
+			(err as { name?: unknown }).name === 'AbortError')
+	);
+}
+
+/**
+ * Creates an Android WebView-safe, offline-first OpenStreetMap TileLayer with bounded LRU cache
+ * pruning, AbortController cancellation on tile unload/remove, and optional `offlineOnly` mode.
  */
 export function createOfflineOsmTileLayer(
 	leaflet: typeof LeafletNS,
 	getIsDark: () => boolean,
-	attribution = '&copy; OpenStreetMap contributors'
+	attribution = '&copy; OpenStreetMap contributors',
+	options?: OsmTileLayerOptions
 ): LeafletNS.TileLayer {
+	void getIsDark;
+	const offlineOnly = options?.offlineOnly === true;
+	const maxCachedTiles = options?.maxCachedTiles ?? DEFAULT_MAX_CACHED_TILES;
+	const activeControllers = new Map<string, AbortController>();
+	let putsSincePrune = 0;
+
 	const OfflineOsmTileLayer = leaflet.TileLayer.extend({
 		createTile(coords: LeafletNS.Coords, done: LeafletNS.DoneCallback) {
 			const img = document.createElement('img');
@@ -71,23 +122,51 @@ export function createOfflineOsmTileLayer(
 			img.decoding = 'async';
 			img.setAttribute('role', 'presentation');
 
+			if (offlineOnly) {
+				img.src = TRANSPARENT_TILE_DATA_URL;
+				done(undefined, img);
+				return img;
+			}
+
 			const url = (this as unknown as LeafletNS.TileLayer).getTileUrl(coords);
+			const tileKey = keyForCoords(coords);
 			const fallback = TRANSPARENT_TILE_DATA_URL;
+
+			const prevController = activeControllers.get(tileKey);
+			if (prevController) prevController.abort();
+			const controller = new AbortController();
+			activeControllers.set(tileKey, controller);
+
 			let finished = false;
+
+			const cleanupController = () => {
+				if (activeControllers.get(tileKey) === controller) {
+					activeControllers.delete(tileKey);
+				}
+			};
 
 			const finish = (err?: Error) => {
 				if (finished) return;
 				finished = true;
+				cleanupController();
 				done(err, img);
 			};
 
 			const finishFallback = () => {
+				if (controller.signal.aborted) {
+					cleanupController();
+					return;
+				}
 				img.onload = () => finish();
 				img.onerror = () => finish();
 				img.src = fallback;
 			};
 
 			const loadDirectImage = () => {
+				if (controller.signal.aborted) {
+					cleanupController();
+					return;
+				}
 				if (typeof navigator !== 'undefined' && navigator.onLine === false) {
 					finishFallback();
 					return;
@@ -99,6 +178,10 @@ export function createOfflineOsmTileLayer(
 			};
 
 			const loadBlob = (blob: Blob, onBlobError: () => void) => {
+				if (controller.signal.aborted) {
+					cleanupController();
+					return;
+				}
 				const objUrl = URL.createObjectURL(blob);
 				img.onload = () => {
 					URL.revokeObjectURL(objUrl);
@@ -115,7 +198,9 @@ export function createOfflineOsmTileLayer(
 				void caches
 					.open(OSM_TILE_CACHE_NAME)
 					.then(async (cache) => {
+						if (controller.signal.aborted) return;
 						const cached = await cache.match(url);
+						if (controller.signal.aborted) return;
 						if (cached) {
 							const blob = await cached.blob();
 							loadBlob(blob, loadDirectImage);
@@ -128,21 +213,45 @@ export function createOfflineOsmTileLayer(
 						try {
 							const resp = await fetch(url, {
 								mode: 'cors',
+								cache: 'default',
+								signal: controller.signal,
 								referrerPolicy: 'no-referrer-when-downgrade'
 							});
+							if (controller.signal.aborted) return;
 							if (!resp.ok) {
 								loadDirectImage();
 								return;
 							}
-							void cache.put(url, resp.clone()).catch(() => {});
+							void cache
+								.put(url, resp.clone())
+								.then(() => {
+									putsSincePrune += 1;
+									if (putsSincePrune >= PRUNE_INTERVAL_PUTS) {
+										putsSincePrune = 0;
+										return pruneTileCache(cache, maxCachedTiles);
+									}
+									return 0;
+								})
+								.catch(() => {});
 							const blob = await resp.blob();
 							loadBlob(blob, loadDirectImage);
-						} catch {
-							// Android WebView / CORS fallback: still try direct <img> loading before offline grid
+						} catch (err) {
+							if (controller.signal.aborted || isAbortError(err)) {
+								cleanupController();
+								return;
+							}
+							if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+								finishFallback();
+								return;
+							}
 							loadDirectImage();
 						}
 					})
 					.catch(() => {
+						if (controller.signal.aborted) {
+							cleanupController();
+							return;
+						}
 						loadDirectImage();
 					});
 			} else {
@@ -150,17 +259,49 @@ export function createOfflineOsmTileLayer(
 			}
 
 			return img;
+		},
+
+		onRemove(map: LeafletNS.Map) {
+			for (const controller of activeControllers.values()) {
+				controller.abort();
+			}
+			activeControllers.clear();
+			const baseOnRemove = leaflet.TileLayer.prototype.onRemove as
+				| ((m: LeafletNS.Map) => LeafletNS.TileLayer)
+				| undefined;
+			if (typeof baseOnRemove === 'function') {
+				return baseOnRemove.call(this, map);
+			}
+			return this;
 		}
 	});
 
-	return new (OfflineOsmTileLayer as unknown as new (
+	const layer = new (OfflineOsmTileLayer as unknown as new (
 		url: string,
 		opts: LeafletNS.TileLayerOptions
 	) => LeafletNS.TileLayer)(OSM_TILE_URL, {
-		maxZoom: 18,
+		maxZoom: 19,
+		crossOrigin: true,
+		attribution,
 		zIndex: 2,
-		attribution
+		updateWhenIdle: true,
+		updateWhenZooming: false,
+		keepBuffer: 1
 	});
+
+	if (typeof layer.on === 'function') {
+		layer.on('tileunload', (ev: LeafletNS.TileEvent) => {
+			if (!ev.coords) return;
+			const key = keyForCoords(ev.coords);
+			const controller = activeControllers.get(key);
+			if (controller) {
+				controller.abort();
+				activeControllers.delete(key);
+			}
+		});
+	}
+
+	return layer;
 }
 
 interface WebKitGestureEvent extends Event {
@@ -190,10 +331,11 @@ export function attachMapPinchZoomGuard(
 
 	const flushPinchFrame = () => {
 		pinchRafId = 0;
-		if (!lastAnchorEvent || pendingDeltaZoom === 0) return;
-		const delta = pendingDeltaZoom;
 		const ev = lastAnchorEvent;
+		const delta = pendingDeltaZoom;
 		pendingDeltaZoom = 0;
+		lastAnchorEvent = null;
+		if (!ev || delta === 0) return;
 		const nextZoom = clampZoom(mapInst.getZoom() + delta);
 		if (Math.abs(nextZoom - mapInst.getZoom()) < 0.001) return;
 		const anchor = mapInst.mouseEventToLatLng(ev);
@@ -245,6 +387,7 @@ export function attachMapPinchZoomGuard(
 
 	return () => {
 		if (pinchRafId !== 0) cancelAnimationFrame(pinchRafId);
+		lastAnchorEvent = null;
 		container.removeEventListener('wheel', onWheel, { capture: true });
 		container.removeEventListener('gesturestart', onGestureStart);
 		container.removeEventListener('gesturechange', onGestureChange);

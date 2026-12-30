@@ -380,6 +380,7 @@ class XmemosStoragePlugin(private val activity: Activity) : Plugin(activity) {
 
     private var pendingSaveSourcePath: String? = null
     private var pendingCopyToTemp: Boolean = true
+    private val isPickingDocument = AtomicBoolean(false)
 
     @Volatile
     private var pendingShortcutMemoUid: String? = null
@@ -823,6 +824,13 @@ class XmemosStoragePlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun pickDocument(invoke: Invoke) {
+        if (!isPickingDocument.compareAndSet(false, true)) {
+            invoke.resolve(JSObject().apply {
+                put("cancelled", true)
+                put("size", 0L)
+            })
+            return
+        }
         try {
             val args = invoke.parseArgs(PickDocumentArgs::class.java)
             pendingCopyToTemp = args.copyToTemp
@@ -835,22 +843,23 @@ class XmemosStoragePlugin(private val activity: Activity) : Plugin(activity) {
             }
             startActivityForResult(invoke, intent, "handlePickDocumentResult")
         } catch (e: Exception) {
+            isPickingDocument.set(false)
             invoke.reject("Failed to open Android document picker: ${e.message}")
         }
     }
 
     @ActivityCallback
     private fun handlePickDocumentResult(invoke: Invoke, result: ActivityResult) {
-        if (result.resultCode != Activity.RESULT_OK || result.data?.data == null) {
-            val ret = JSObject()
-            ret.put("cancelled", true)
-            ret.put("size", 0)
-            invoke.resolve(ret)
-            return
-        }
-
-        val uri: Uri = result.data!!.data!!
         try {
+            if (result.resultCode != Activity.RESULT_OK || result.data?.data == null) {
+                val ret = JSObject()
+                ret.put("cancelled", true)
+                ret.put("size", 0)
+                invoke.resolve(ret)
+                return
+            }
+
+            val uri: Uri = result.data!!.data!!
             val resolver = activity.contentResolver
             var displayName = "imported_${UUID.randomUUID()}"
             var sizeBytes = 0L
@@ -890,6 +899,8 @@ class XmemosStoragePlugin(private val activity: Activity) : Plugin(activity) {
             invoke.resolve(ret)
         } catch (e: Exception) {
             invoke.reject("Failed to read picked document: ${e.message}")
+        } finally {
+            isPickingDocument.set(false)
         }
     }
 

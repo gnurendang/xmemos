@@ -20,10 +20,17 @@
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 
-import { escapeHtml, highlightCodeBlock } from './code-highlight.ts';
+import { escapeHtml, highlightCodeBlock, onPrismReady } from './code-highlight.ts';
+
+export { onPrismReady };
 
 const MAX_RENDER_CACHE = 250;
+const MAX_CACHEABLE_LENGTH = 60_000;
 const renderCache = new Map<string, string>();
+
+onPrismReady(() => {
+	renderCache.clear();
+});
 
 /**
  * Cure53 DOMPurify-compliant URI allowlist: permits safe explicit URI schemes
@@ -126,18 +133,103 @@ function highlightProseTags(html: string): string {
 		.join('');
 }
 
+const BLOCK_CONSTRUCT_START = /^(?:#|>|[-*+]\s|\d+[.)]\s|\||---|[*]{3}|___|```|~~~|\$\$)/;
+const CODE_FENCE_OPEN = /^[ ]{0,3}(`{3,}|~{3,})/;
+const LEADING_1_TO_3_SPACES = /^([ ]{1,3})(?=\S)/;
+
+/**
+ * Preserves intentional 1-3 leading ASCII spaces outside fenced code blocks and
+ * multi-line $$ math blocks by converting them to NBSP for render-only parity
+ * without mutating stored Markdown or breaking 4-space CommonMark code blocks.
+ */
+export function preserveRenderWhitespace(markdown: string): string {
+	if (!markdown.includes(' ')) return markdown;
+
+	const lines = markdown.split('\n');
+	let inCodeFence = false;
+	let fenceChar = '';
+	let fenceLength = 0;
+	let inMathBlock = false;
+
+	for (let i = 0; i < lines.length; i += 1) {
+		const rawLine = lines[i] ?? '';
+		const hasCr = rawLine.endsWith('\r');
+		const line = hasCr ? rawLine.slice(0, -1) : rawLine;
+
+		if (inCodeFence) {
+			const trimmedStart = line.replace(/^[ ]{0,3}/, '');
+			if (
+				trimmedStart.length >= fenceLength &&
+				trimmedStart.startsWith(fenceChar.repeat(fenceLength))
+			) {
+				let j = fenceLength;
+				while (j < trimmedStart.length && trimmedStart[j] === fenceChar) j += 1;
+				if (/^[ \t]*$/.test(trimmedStart.slice(j))) {
+					inCodeFence = false;
+					fenceChar = '';
+					fenceLength = 0;
+				}
+			}
+			continue;
+		}
+
+		const trimmed = line.trimStart();
+		const leadingSpacesCount = line.length - trimmed.length;
+		if (inMathBlock) {
+			if (trimmed.trimEnd().endsWith('$$')) {
+				inMathBlock = false;
+			}
+			continue;
+		}
+
+		const fenceMatch = CODE_FENCE_OPEN.exec(line);
+		if (fenceMatch) {
+			const marker = fenceMatch[1] ?? '';
+			const char = marker[0] ?? '';
+			// Backtick info strings cannot contain backticks in CommonMark
+			if (char === '~' || !line.slice((fenceMatch[0] ?? '').length).includes('`')) {
+				inCodeFence = true;
+				fenceChar = char;
+				fenceLength = marker.length;
+				continue;
+			}
+		}
+
+		if (leadingSpacesCount <= 3 && trimmed.startsWith('$$')) {
+			const afterOpen = trimmed.slice(2).trimEnd();
+			if (afterOpen.length === 0 || !afterOpen.endsWith('$$')) {
+				inMathBlock = true;
+			}
+			continue;
+		}
+
+		const leadingMatch = LEADING_1_TO_3_SPACES.exec(line);
+		if (!leadingMatch) continue;
+		const leadingSpaces = leadingMatch[1] ?? '';
+		const rest = line.slice(leadingSpaces.length);
+		if (BLOCK_CONSTRUCT_START.test(rest)) continue;
+
+		lines[i] = `${'\u00A0'.repeat(leadingSpaces.length)}${rest}${hasCr ? '\r' : ''}`;
+	}
+
+	return lines.join('\n');
+}
+
 /**
  * Renders GFM Markdown + KaTeX math + smart multi-language PrismJS code highlighting
  * + clickable #tags + indexed interactive task checkboxes, strictly sanitized via DOMPurify,
  * with a bounded LRU cache for instant 60/120fps timeline scrolling.
  */
 export function renderMemoMarkdown(markdown: string): string {
+	const shouldCache = markdown.length <= MAX_CACHEABLE_LENGTH;
 	const cacheKey = `${typeof window === 'undefined' ? 'ssr' : 'dom'}:${markdown}`;
-	const cached = renderCache.get(cacheKey);
-	if (cached !== undefined) {
-		renderCache.delete(cacheKey);
-		renderCache.set(cacheKey, cached);
-		return cached;
+	if (shouldCache) {
+		const cached = renderCache.get(cacheKey);
+		if (cached !== undefined) {
+			renderCache.delete(cacheKey);
+			renderCache.set(cacheKey, cached);
+			return cached;
+		}
 	}
 
 	let taskIndex = 0;
@@ -150,6 +242,13 @@ export function renderMemoMarkdown(markdown: string): string {
 		return `<div class="xm-code-block"><div class="xm-code-header"><span class="xm-code-lang">${safeLabel}</span><button type="button" class="xm-code-copy" data-copy-code="1" aria-label="Copy code">Copy</button></div><pre class="language-${safeLang}"><code class="language-${safeLang}">${html}</code></pre></div>`;
 	};
 
+	renderer.space = ({ raw }) => {
+		const newlines = (raw.match(/\n/g) ?? []).length;
+		return newlines >= 3
+			? '<div class="xm-blank-line" aria-hidden="true"></div>'.repeat(newlines - 2)
+			: '';
+	};
+
 	// Suppress marked's built-in disabled <input type="checkbox"> so we never render duplicate boxes
 	renderer.checkbox = () => '';
 
@@ -159,11 +258,13 @@ export function renderMemoMarkdown(markdown: string): string {
 		const contentTokens = token.task
 			? token.tokens.filter((t) => t.type !== 'checkbox')
 			: token.tokens;
-		const rawInner = this.parser.parse(contentTokens).trim();
+		const rawInner = this.parser.parse(contentTokens).replace(/\n+$/, '');
 		const inner = rawInner
 			.replace(/^<p>([\s\S]*?)<\/p>$/, '$1')
 			.replace(/<input(?![^>]*class="xm-task-checkbox")\b[^>]*type=["']checkbox["'][^>]*>\s*/gi, '')
-			.trim();
+			.replace(/\n+(?=<[uo]l\b)/g, '')
+			.replace(/(<\/[uo]l>)\n+/g, '$1')
+			.replace(/\n+$/, '');
 		if (token.task) {
 			const checkedAttr = token.checked ? ' checked' : '';
 			return `<li class="xm-task-item"><input type="checkbox" class="xm-task-checkbox" data-task-index="${idx}"${checkedAttr} /><div class="xm-task-label">${inner}</div></li>`;
@@ -171,7 +272,8 @@ export function renderMemoMarkdown(markdown: string): string {
 		return `<li>${inner}</li>`;
 	};
 
-	const withMath = renderMathExpressions(markdown);
+	const withPreservedSpace = preserveRenderWhitespace(markdown);
+	const withMath = renderMathExpressions(withPreservedSpace);
 	const rawHtml = marked.parse(withMath, {
 		gfm: true,
 		breaks: true,
@@ -213,11 +315,13 @@ export function renderMemoMarkdown(markdown: string): string {
 					ALLOWED_URI_REGEXP: SAFE_ALLOWED_URI_REGEXP
 				});
 
-	if (renderCache.size >= MAX_RENDER_CACHE) {
-		const oldestKey = renderCache.keys().next().value;
-		if (oldestKey !== undefined) renderCache.delete(oldestKey);
+	if (shouldCache) {
+		if (renderCache.size >= MAX_RENDER_CACHE) {
+			const oldestKey = renderCache.keys().next().value;
+			if (oldestKey !== undefined) renderCache.delete(oldestKey);
+		}
+		renderCache.set(cacheKey, result);
 	}
-	renderCache.set(cacheKey, result);
 	return result;
 }
 

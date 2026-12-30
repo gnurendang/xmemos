@@ -18,7 +18,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 const GEOCODE_CACHE_KEY = 'xmemos.geocode.cache.v1';
+const GEOCODE_SEARCH_CACHE_KEY = 'xmemos.geocode.search.v1';
 const MAX_CACHE_ENTRIES = 250;
+const MAX_SEARCH_CACHE_ENTRIES = 100;
+
+export interface PlaceSearchResult {
+	label: string;
+	displayName: string;
+	latitude: number;
+	longitude: number;
+}
 
 interface NominatimAddress {
 	neighbourhood?: string;
@@ -39,6 +48,8 @@ interface NominatimResponse {
 	error?: string;
 	name?: string;
 	display_name?: string;
+	lat?: string;
+	lon?: string;
 	address?: NominatimAddress;
 }
 
@@ -52,13 +63,21 @@ interface PhotonFeatureProperties {
 	country?: string;
 }
 
+interface PhotonFeature {
+	geometry?: { coordinates?: number[] };
+	properties?: PhotonFeatureProperties;
+}
+
 interface PhotonResponse {
-	features?: { properties?: PhotonFeatureProperties }[];
+	features?: PhotonFeature[];
 }
 
 const memoryCache = new Map<string, string>();
 const inFlightRequests = new Map<string, Promise<string | null>>();
 let storageLoaded = false;
+
+const searchMemoryCache = new Map<string, PlaceSearchResult[]>();
+let searchStorageLoaded = false;
 
 function cacheKey(lat: number, lng: number): string {
 	return `${lat.toFixed(3)},${lng.toFixed(3)}`;
@@ -86,6 +105,36 @@ function persistStorageCache(): void {
 	try {
 		const entries = Array.from(memoryCache.entries()).slice(-MAX_CACHE_ENTRIES);
 		window.localStorage.setItem(GEOCODE_CACHE_KEY, JSON.stringify(Object.fromEntries(entries)));
+	} catch {
+		// Ignore storage quota errors
+	}
+}
+
+function loadSearchStorageCache(): void {
+	if (searchStorageLoaded || typeof window === 'undefined') return;
+	searchStorageLoaded = true;
+	try {
+		const raw = window.localStorage.getItem(GEOCODE_SEARCH_CACHE_KEY);
+		if (!raw) return;
+		const parsed = JSON.parse(raw) as Record<string, PlaceSearchResult[]>;
+		for (const [k, v] of Object.entries(parsed)) {
+			if (Array.isArray(v)) {
+				searchMemoryCache.set(k, v);
+			}
+		}
+	} catch {
+		// Ignore malformed localStorage cache
+	}
+}
+
+function persistSearchStorageCache(): void {
+	if (typeof window === 'undefined') return;
+	try {
+		const entries = Array.from(searchMemoryCache.entries()).slice(-MAX_SEARCH_CACHE_ENTRIES);
+		window.localStorage.setItem(
+			GEOCODE_SEARCH_CACHE_KEY,
+			JSON.stringify(Object.fromEntries(entries))
+		);
 	} catch {
 		// Ignore storage quota errors
 	}
@@ -159,10 +208,18 @@ export function formatPhotonPlace(data: PhotonResponse): string | null {
 async function fetchJsonWithTimeout<T>(
 	url: string,
 	timeoutMs: number,
-	headers: Record<string, string>
+	headers: Record<string, string>,
+	externalSignal?: AbortSignal
 ): Promise<T | null> {
+	if (externalSignal?.aborted) return null;
+
 	const controller = new AbortController();
+	const onExternalAbort = () => controller.abort();
+	if (externalSignal) {
+		externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+	}
 	const timer = setTimeout(() => controller.abort(), timeoutMs);
+
 	try {
 		const resp = await fetch(url, { headers, signal: controller.signal });
 		if (!resp.ok) return null;
@@ -171,29 +228,48 @@ async function fetchJsonWithTimeout<T>(
 		return null;
 	} finally {
 		clearTimeout(timer);
+		if (externalSignal) {
+			externalSignal.removeEventListener('abort', onExternalAbort);
+		}
 	}
 }
 
-async function queryNominatim(lat: number, lng: number, zoom: number, lang: string): Promise<string | null> {
+async function queryNominatim(
+	lat: number,
+	lng: number,
+	zoom: number,
+	lang: string,
+	signal?: AbortSignal
+): Promise<string | null> {
 	const url =
 		`https://nominatim.openstreetmap.org/reverse?format=jsonv2` +
 		`&lat=${encodeURIComponent(lat.toFixed(6))}` +
 		`&lon=${encodeURIComponent(lng.toFixed(6))}` +
 		`&zoom=${zoom}&addressdetails=1`;
-	const data = await fetchJsonWithTimeout<NominatimResponse>(url, 3200, {
-		Accept: 'application/json',
-		'Accept-Language': lang
-	});
+	const data = await fetchJsonWithTimeout<NominatimResponse>(
+		url,
+		3200,
+		{
+			Accept: 'application/json',
+			'Accept-Language': lang
+		},
+		signal
+	);
 	return data ? formatNominatimPlace(data) : null;
 }
 
-async function queryPhoton(lat: number, lng: number): Promise<string | null> {
+async function queryPhoton(lat: number, lng: number, signal?: AbortSignal): Promise<string | null> {
 	const url =
 		`https://photon.komoot.io/reverse?lat=${encodeURIComponent(lat.toFixed(6))}` +
 		`&lon=${encodeURIComponent(lng.toFixed(6))}&limit=1`;
-	const data = await fetchJsonWithTimeout<PhotonResponse>(url, 3000, {
-		Accept: 'application/json'
-	});
+	const data = await fetchJsonWithTimeout<PhotonResponse>(
+		url,
+		3000,
+		{
+			Accept: 'application/json'
+		},
+		signal
+	);
 	return data ? formatPhotonPlace(data) : null;
 }
 
@@ -213,9 +289,11 @@ export function getCachedPlaceName(lat: number, lng: number): string | null {
 export async function reverseGeocodeNearestPlace(
 	lat: number,
 	lng: number,
-	lang = 'en'
+	lang = 'en',
+	signal?: AbortSignal
 ): Promise<string | null> {
 	if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+	if (signal?.aborted) return null;
 	loadStorageCache();
 	const key = cacheKey(lat, lng);
 	const cached = memoryCache.get(key);
@@ -225,27 +303,140 @@ export async function reverseGeocodeNearestPlace(
 		return null;
 	}
 
-	const existing = inFlightRequests.get(key);
-	if (existing) return existing;
-
-	const task = (async (): Promise<string | null> => {
-		let place = await queryNominatim(lat, lng, 10, lang);
+	const runLookup = async (): Promise<string | null> => {
+		let place = await queryNominatim(lat, lng, 10, lang, signal);
+		if (signal?.aborted) return null;
 		if (!place) {
-			place = await queryPhoton(lat, lng);
+			place = await queryPhoton(lat, lng, signal);
 		}
+		if (signal?.aborted) return null;
 		if (!place) {
-			place = await queryNominatim(lat, lng, 6, lang);
+			place = await queryNominatim(lat, lng, 6, lang, signal);
 		}
+		if (signal?.aborted) return null;
 		if (place && !isCoordinateOnlyLabel(place)) {
 			memoryCache.set(key, place);
+			if (memoryCache.size > MAX_CACHE_ENTRIES) {
+				const oldest = memoryCache.keys().next().value;
+				if (oldest !== undefined) memoryCache.delete(oldest);
+			}
 			persistStorageCache();
 			return place;
 		}
 		return null;
-	})().finally(() => {
+	};
+
+	if (signal) {
+		return runLookup();
+	}
+
+	const existing = inFlightRequests.get(key);
+	if (existing) return existing;
+
+	const task = runLookup().finally(() => {
 		inFlightRequests.delete(key);
 	});
 
 	inFlightRequests.set(key, task);
 	return task;
+}
+
+async function searchNominatim(
+	query: string,
+	lang: string,
+	signal?: AbortSignal
+): Promise<PlaceSearchResult[]> {
+	const url =
+		`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&addressdetails=1` +
+		`&q=${encodeURIComponent(query)}`;
+	const data = await fetchJsonWithTimeout<NominatimResponse[]>(
+		url,
+		3500,
+		{
+			Accept: 'application/json',
+			'Accept-Language': lang
+		},
+		signal
+	);
+	if (!Array.isArray(data)) return [];
+
+	const results: PlaceSearchResult[] = [];
+	for (const item of data) {
+		const latitude = Number(item.lat);
+		const longitude = Number(item.lon);
+		if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) continue;
+		const displayName = item.display_name?.trim() || formatNominatimPlace(item) || '';
+		const label = formatNominatimPlace(item) || displayName;
+		if (!label) continue;
+		results.push({ label, displayName: displayName || label, latitude, longitude });
+	}
+	return results;
+}
+
+async function searchPhoton(query: string, signal?: AbortSignal): Promise<PlaceSearchResult[]> {
+	const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=5`;
+	const data = await fetchJsonWithTimeout<PhotonResponse>(
+		url,
+		3200,
+		{
+			Accept: 'application/json'
+		},
+		signal
+	);
+	const features = data?.features;
+	if (!Array.isArray(features)) return [];
+
+	const results: PlaceSearchResult[] = [];
+	for (const feature of features) {
+		const coords = feature.geometry?.coordinates;
+		const lon = coords?.[0];
+		const lat = coords?.[1];
+		if (typeof lat !== 'number' || typeof lon !== 'number') continue;
+		if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+		const props = feature.properties;
+		const primary =
+			props?.name || props?.city || props?.locality || props?.district || props?.county;
+		const label = dedupeParts([primary, props?.state, props?.country]) ?? '';
+		if (!label) continue;
+		results.push({ label, displayName: label, latitude: lat, longitude: lon });
+	}
+	return results;
+}
+
+/**
+ * Forward geocodes a place query via Nominatim with Photon fallback and localStorage caching.
+ */
+export async function searchPlaces(
+	query: string,
+	lang = 'en',
+	signal?: AbortSignal
+): Promise<PlaceSearchResult[]> {
+	const trimmed = query.trim();
+	if (trimmed.length < 2 || signal?.aborted) return [];
+
+	loadSearchStorageCache();
+	const key = `${lang.toLowerCase()}::${trimmed.toLowerCase()}`;
+	const cached = searchMemoryCache.get(key);
+	if (cached) return cached;
+
+	if (typeof fetch === 'undefined' || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+		return [];
+	}
+
+	let results = await searchNominatim(trimmed, lang, signal);
+	if (signal?.aborted) return [];
+	if (results.length === 0) {
+		results = await searchPhoton(trimmed, signal);
+	}
+	if (signal?.aborted) return [];
+
+	if (results.length > 0) {
+		searchMemoryCache.set(key, results);
+		if (searchMemoryCache.size > MAX_SEARCH_CACHE_ENTRIES) {
+			const oldest = searchMemoryCache.keys().next().value;
+			if (oldest !== undefined) searchMemoryCache.delete(oldest);
+		}
+		persistSearchStorageCache();
+	}
+	return results;
 }
